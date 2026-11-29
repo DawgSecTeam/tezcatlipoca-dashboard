@@ -275,6 +275,31 @@ def test_an_orphan_reclaim_retires_the_range(tmp_path):
     assert rng["retired_at"] is not None
 
 
+def _gcp_workspace(tmp_path, rid):
+    ws = tmp_path / rid / "comp"
+    ws.mkdir(parents=True)
+    (ws / "Compfile").write_text("name c\n")
+    (ws / "estate-state.json").write_text(json.dumps({
+        "identity": {"comp_name": "c", "run_id": rid, "platform": "gcp",
+                     "engine_mgmt_ip": "34.59.10.7"},
+        "resources": [{"kind": "engine", "node": "us-central1-a", "name": "e", "vmid": 1000}],
+        "run": {"deployed_endpoint": "gcp://proj/us-central1-a"}}))
+    return ws
+
+
+def test_a_gcp_range_carries_its_platform_and_project(tmp_path):
+    """The board must label a gcp range by project/zone, not by Proxmox nodes."""
+    _gcp_workspace(tmp_path, "run-g")
+    rng = _range_of(_rec("run-g", "deploy", created=1, run_dir=tmp_path / "run-g"))
+    assert (rng["platform"], rng["endpoint"]) == ("gcp", "gcp://proj/us-central1-a")
+    inventory = {"machines": {"scoring_engine": {"mgmt_ip": "34.59.10.7"}},
+                 "networks": [], "teams": [], "deploy": {"degradations": []},
+                 "counts": {"teams": 0, "boxes": 0, "networks": 0}}
+    summary = ranges.range_summary(rng, inventory, [])
+    assert summary["platform"] == "gcp"
+    assert summary["gcp"] == {"project": "proj", "zone": "us-central1-a"}
+
+
 def test_the_retire_endpoint_records_an_orphan_reclaim(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from dashboard.app import create_app

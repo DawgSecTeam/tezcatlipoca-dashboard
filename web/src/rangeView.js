@@ -178,6 +178,11 @@ export function detailSummary(range) {
     ...range,
     has_recorded_vms: range.has_recorded_vms ?? ((inventory.counts?.boxes || 0) > 0 || !!inventory.machines?.scoring_engine?.vmid),
     counts: inventory.counts || {},
+    // The range's own platform record (one range, one platform); a pre-split workspace is
+    // proxmox. The inventory mirrors it so either source answers.
+    platform: range.platform || inventory.platform || inventory.range?.platform || 'proxmox',
+    endpoint: range.endpoint || inventory.range?.endpoint || inventory.deploy?.endpoint,
+    gcp: range.gcp || inventory.range?.gcp,
     nodes: range.nodes || [...nodes].sort(),
     engine_ip: range.engine_ip || inventory.machines?.scoring_engine?.mgmt_ip,
     degradations: inventory.deploy?.degradations || [],

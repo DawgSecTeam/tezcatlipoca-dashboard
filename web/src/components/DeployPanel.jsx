@@ -57,7 +57,7 @@ export function engineVmidConflict(identifiers, teams, boxCount, vmid) {
 
 export default function DeployPanel({ comp }) {
   const [nodes, setNodes] = useState(null)
-  const [form, setForm] = useState({ engine_ref: '', teams: 2, scoring_vmid: '', engine_node: '', team_node: '', nodes: [], start_after_deploy: false, team_identifiers: '', engine_mgmt_ip: '' })
+  const [form, setForm] = useState({ engine_ref: '', teams: 2, scoring_vmid: '', engine_node: '', team_node: '', nodes: [], start_after_deploy: false, team_identifiers: '', engine_mgmt_ip: '', platform: 'proxmox' })
   const [runs, setRuns] = useState([])
   const [viewing, setViewing] = useState(null)
   const [confirm, setConfirm] = useState(false)
@@ -70,14 +70,25 @@ export default function DeployPanel({ comp }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const viewingLog = useRunLog(viewing?.id)
   const prevRunning = useRef(null)
-  const catalog = nodes?.nodes || []
+  // The catalog carries both backends: a proxmox host and/or one gcp target (project/zone
+  // + service-account key). A gcp run takes no node list — its zone is the catalog entry.
+  const allNodes = nodes?.nodes || []
+  const catalog = allNodes.filter((n) => (n.platform || 'proxmox') === 'proxmox')
+  const gcpTarget = allNodes.find((n) => n.platform === 'gcp')
   const selected = catalog.filter((n) => form.nodes.includes(n.name))
+  const isGcp = form.platform === 'gcp'
 
   const refreshRuns = () => api.runs().then((rs) => setRuns(rs.filter((r) => r.comp_id === comp.id))).catch(() => {})
   useEffect(() => {
     api.nodes().then((c) => {
       setNodes(c)
-      setForm((f) => ({ ...f, nodes: (c.nodes || []).map((n) => n.name) }))
+      const all = c.nodes || []
+      const prox = all.filter((n) => (n.platform || 'proxmox') === 'proxmox')
+      const gcp = all.find((n) => n.platform === 'gcp')
+      setForm((f) => ({ ...f, nodes: prox.map((n) => n.name),
+                        // A catalog with only a gcp target should not default to a proxmox
+                        // deploy the run would then have no node for.
+                        platform: prox.length || !gcp ? 'proxmox' : 'gcp' }))
     }).catch(() => {})
     refreshRuns()
     // Another operator's deploy can start while this panel is open: without a poll the
@@ -96,7 +107,8 @@ export default function DeployPanel({ comp }) {
     try {
       const saved = await api.putNodes({ nodes: draft, balancing: nodes?.balancing || {} })
       setNodes(saved)
-      setForm((f) => ({ ...f, nodes: saved.nodes.map((n) => n.name) }))
+      setForm((f) => ({ ...f, nodes: (saved.nodes || [])
+        .filter((n) => (n.platform || 'proxmox') === 'proxmox').map((n) => n.name) }))
       setEditing(false)
     } catch (e) { setErr(e) }
   }
@@ -113,6 +125,9 @@ export default function DeployPanel({ comp }) {
   }, [viewingLog.running, viewing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const noBoxes = comp.boxes.length === 0
+  // A gcp run cannot start without the catalog's target and its key; the runner refuses it
+  // anyway, so say so on the button instead of after a failed submit.
+  const noTarget = isGcp && !gcpTarget?.has_credentials
   // The derived box vmids, so the arithmetic is visible, and the collision the panel used
   // to leave to a 13-minute preflight (see engineVmidConflict above).
   const boxVmids = derivedBoxVmids(form.team_identifiers, form.teams, comp.boxes.length)
@@ -137,14 +152,17 @@ export default function DeployPanel({ comp }) {
         action,
         engine_ref: form.engine_ref,
         teams: Number(form.teams) || 0,
-        scoring_vmid: form.scoring_vmid ? Number(form.scoring_vmid) : null,
-        engine_node: form.engine_node,
-        team_node: form.team_node,
-        nodes: form.nodes,
+        // A gcp run takes no node list, no Proxmox VMID and no flat-L2 mgmt address: its
+        // zone is the catalog entry and its engine address is the ephemeral public IP.
+        platform: form.platform,
+        scoring_vmid: isGcp || !form.scoring_vmid ? null : Number(form.scoring_vmid),
+        engine_node: isGcp ? '' : form.engine_node,
+        team_node: isGcp ? '' : form.team_node,
+        nodes: isGcp ? [] : form.nodes,
         // The per-run estate gates: both are submit params the preflight reads, and without them
         // a second range on a shared node cannot be submitted at all (2026-11-06 audit).
         team_identifiers: form.team_identifiers.trim() || null,
-        engine_mgmt_ip: form.engine_mgmt_ip.trim() || null,
+        engine_mgmt_ip: isGcp ? null : (form.engine_mgmt_ip.trim() || null),
         // deploy and start are separate steps; the checkbox buys the one-shot back.
         // (auto_reclaim is gone as a param and a checkbox: the runner reclaims a failed
         // deploy automatically now — boss directive 2026-11-08.)
@@ -207,41 +225,66 @@ export default function DeployPanel({ comp }) {
             the operator's own hand on the wheel — a cancelled deploy never reclaims. */}
         <p className="text-xs text-faint">A failed deploy automatically submits its reclaiming destroy — those leftover VMs would collide with every retry. Cancel a deploy instead if you want to keep the half-built range for inspection.</p>
         <Footprint comp={comp} teams={form.teams} />
-        <Field label="Proxmox nodes"
-          hint={selected.length ? 'The pinned engine node hosts the engine; teams fill the selected nodes.' : 'Nothing selected — the run falls back to the service .env (single node).'}>
-          <div className="space-y-2">
-            {catalog.length === 0 && <p className="text-xs text-faint">The node catalog is empty — add the hosts this dashboard may deploy to.</p>}
-            {catalog.map((n) => (
-              <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 shadow-inset">
-                <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
-                <span className="font-mono text-sm">{n.name}</span>
-                {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
-                <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
-              </label>
-            ))}
-            <Button type="button" onClick={() => { setDraft(catalog.map((n) => ({ ...n, token: '' }))); setEditing(true) }}>
-              <Icon name="net" />Nodes…
-            </Button>
-            {selected.length > 0 && (
+        {gcpTarget && (
+          <Field label="Platform" hint="Where this range runs. A GCP range takes its zone and service-account key from the catalog's gcp target and no node list; a follow-up action follows the platform the range already recorded.">
+            <div className="flex gap-2">
+              <Button type="button" variant={isGcp ? undefined : 'primary'}
+                onClick={() => setForm({ ...form, platform: 'proxmox' })}>Proxmox</Button>
+              <Button type="button" variant={isGcp ? 'primary' : undefined}
+                onClick={() => setForm({ ...form, platform: 'gcp', nodes: [], scoring_vmid: '',
+                                         engine_node: '', team_node: '', engine_mgmt_ip: '' })}>Google Cloud</Button>
+            </div>
+          </Field>
+        )}
+        {isGcp ? (
+          <Field label="GCP target" hint="Project and zone come from the dashboard's catalog. The service-account key is materialized per run and never written into a worktree.">
+            <div className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+              {gcpTarget ? <>
+                <span className="font-mono">{gcpTarget.name}</span>
+                <span className="font-mono text-[11px] text-faint">{gcpTarget.project}/{gcpTarget.zone}</span>
+                {!gcpTarget.has_credentials && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no key</span>}
+              </> : <span className="text-danger">No gcp target in the node catalog — add one under Nodes…</span>}
+            </div>
+          </Field>
+        ) : (
+          <>
+            <Field label="Proxmox nodes"
+              hint={selected.length ? 'The pinned engine node hosts the engine; teams fill the selected nodes.' : 'Nothing selected — the run falls back to the service .env (single node).'}>
               <div className="space-y-2">
-                <select className={inputCls} value={form.engine_node} onChange={set('engine_node')}>
-                  <option value="">Engine: auto (node with most teams)</option>
-                  {selected.map((n) => <option key={n.name} value={n.name}>Engine on {n.name}</option>)}
-                </select>
-                <input className={`${inputCls} font-mono`} placeholder="Team pins, e.g. 130=node-a" value={form.team_node} onChange={set('team_node')} />
+                {catalog.length === 0 && <p className="text-xs text-faint">The node catalog is empty — add the hosts this dashboard may deploy to.</p>}
+                {catalog.map((n) => (
+                  <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 shadow-inset">
+                    <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
+                    <span className="font-mono text-sm">{n.name}</span>
+                    {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
+                    <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
+                  </label>
+                ))}
+                <Button type="button" onClick={() => { setDraft(allNodes.map((n) => ({ ...n, token: '', credentials: '' }))); setEditing(true) }}>
+                  <Icon name="net" />Nodes…
+                </Button>
+                {selected.length > 0 && (
+                  <div className="space-y-2">
+                    <select className={inputCls} value={form.engine_node} onChange={set('engine_node')}>
+                      <option value="">Engine: auto (node with most teams)</option>
+                      {selected.map((n) => <option key={n.name} value={n.name}>Engine on {n.name}</option>)}
+                    </select>
+                    <input className={`${inputCls} font-mono`} placeholder="Team pins, e.g. 130=node-a" value={form.team_node} onChange={set('team_node')} />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </Field>
-        <Field label="Engine VM ID" hint={boxVmids.length
-          // Show the derived box vmids: the collision below is invisible arithmetic otherwise.
-          ? `Box vmids are derived from the identifiers: ${boxVmids.map((t) => `team ${t.identifier} → ${t.vmids[0]}–${t.vmids[t.vmids.length - 1]}`).join(', ')}. The engine must not be one of them.`
-          : 'A free Proxmox VMID for the scoring engine. Preflight refuses collisions.'}>
-          <input inputMode="numeric" className={`${inputCls} font-mono`} value={form.scoring_vmid} onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} placeholder="auto" />
-          {conflictCopy && (
-            <p className="mt-1 text-xs font-semibold text-danger" role="alert">{conflictCopy}</p>
-          )}
-        </Field>
+            </Field>
+            <Field label="Engine VM ID" hint={boxVmids.length
+              // Show the derived box vmids: the collision below is invisible arithmetic otherwise.
+              ? `Box vmids are derived from the identifiers: ${boxVmids.map((t) => `team ${t.identifier} → ${t.vmids[0]}–${t.vmids[t.vmids.length - 1]}`).join(', ')}. The engine must not be one of them.`
+              : 'A free Proxmox VMID for the scoring engine. Preflight refuses collisions.'}>
+              <input inputMode="numeric" className={`${inputCls} font-mono`} value={form.scoring_vmid} onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} placeholder="auto" />
+              {conflictCopy && (
+                <p className="mt-1 text-xs font-semibold text-danger" role="alert">{conflictCopy}</p>
+              )}
+            </Field>
+          </>
+        )}
         {/* The two per-run estate gates. Both are submit params the API has always accepted, but
             the panel never exposed them, so a second range on a shared node could not be submitted
             in a form the preflight accepts (2026-11-06 audit). */}
@@ -250,19 +293,21 @@ export default function DeployPanel({ comp }) {
             onChange={(e) => setForm({ ...form, team_identifiers: e.target.value.replace(/[^\d,]/g, '') })}
             placeholder="120,121" />
         </Field>
-        <Field label="Engine management IP" hint="The engine's mgmt address on the flat 10.0.0.0/24. Contested cluster-wide, so a deploy must pin one you have checked yourself — the preflight refuses the unverifiable default. Empty uses the node catalog's value.">
-          <input className={`${inputCls} font-mono`} value={form.engine_mgmt_ip}
-            onChange={(e) => setForm({ ...form, engine_mgmt_ip: e.target.value.replace(/[^\d.]/g, '') })}
-            placeholder="10.0.0.252" />
-        </Field>
+        {!isGcp && (
+          <Field label="Engine management IP" hint="The engine's mgmt address on the flat 10.0.0.0/24. Contested cluster-wide, so a deploy must pin one you have checked yourself — the preflight refuses the unverifiable default. Empty uses the node catalog's value.">
+            <input className={`${inputCls} font-mono`} value={form.engine_mgmt_ip}
+              onChange={(e) => setForm({ ...form, engine_mgmt_ip: e.target.value.replace(/[^\d.]/g, '') })}
+              placeholder="10.0.0.252" />
+          </Field>
+        )}
         <div className="space-y-3 pt-1">
           {/* A self-colliding engine vmid is arithmetic, not a preflight secret: the
               Deploy path stays shut while the collision stands (the Dry run touches no
               Proxmox, so it stays available for definition debugging). */}
-          <Button variant="primary" className="w-full !py-2.5" disabled={noBoxes || submitting || !!vmidConflict} onClick={() => setConfirm(true)}>
+          <Button variant="primary" className="w-full !py-2.5" disabled={noBoxes || submitting || !!vmidConflict || noTarget} onClick={() => setConfirm(true)}>
             <Icon name="rocket" />{submitting ? 'Submitting…' : `Deploy ${form.teams || 0} team${Number(form.teams) === 1 ? '' : 's'}`}
           </Button>
-          <Button disabled={noBoxes || submitting} onClick={() => submit('plan')} title="create-competition.py --plan-only: renders the plan and touches nothing. It does NOT contact the node, so it proves the definition is buildable, not that the estate can host it.">
+          <Button disabled={noBoxes || submitting || noTarget} onClick={() => submit('plan')} title="create-competition.py --plan-only: renders the plan and touches nothing. It does NOT contact the node, so it proves the definition is buildable, not that the estate can host it.">
             <Icon name="play" />Dry run (plan only)
           </Button>
           <p className="text-center text-[11px] leading-relaxed text-faint">
@@ -272,48 +317,65 @@ export default function DeployPanel({ comp }) {
           {/* Verify is a RANGE action, and this competition may have several ranges: the
               submit API would pick one of them implicitly. It lives on the range page. */}
           {noBoxes && <p className="text-center text-xs text-faint">Add a box before deploying.</p>}
+          {noTarget && <p className="text-center text-xs text-faint">Add a gcp target (project, zone, service-account key) under Nodes… before deploying on GCP.</p>}
         </div>
       </div>
 
       <Modal open={confirm} onClose={() => setConfirm(false)} title={`Deploy ${comp.name}?`}>
         <p className="text-sm leading-relaxed text-muted">
-          This builds real VMs on Proxmox: <b className="text-fg">{form.teams} team{Number(form.teams) === 1 ? '' : 's'}</b> × {comp.boxes.length} boxes, plus the scoring engine
-          {form.scoring_vmid && <> (VMID <span className="font-mono">{form.scoring_vmid}</span>)</>}.
+          This builds real VMs on {isGcp ? 'Google Cloud' : 'Proxmox'}: <b className="text-fg">{form.teams} team{Number(form.teams) === 1 ? '' : 's'}</b> × {comp.boxes.length} boxes, plus the scoring engine
+          {!isGcp && form.scoring_vmid && <> (VMID <span className="font-mono">{form.scoring_vmid}</span>)</>}.
         </p>
         <div className="mt-4"><Footprint comp={comp} teams={form.teams} /></div>
         <code className="mt-4 block rounded-xl bg-sunken p-3 font-mono text-[11px] text-muted shadow-inset">
-          create-competition.py --competition {comp.id} --teams {form.teams} --yes{form.scoring_vmid && ` --scoring-vmid ${form.scoring_vmid}`}{form.team_identifiers.trim() && ` --team-identifiers ${form.team_identifiers.trim()}`}{form.engine_mgmt_ip.trim() && ` --engine-mgmt-ip ${form.engine_mgmt_ip.trim()}`}
+          create-competition.py --competition {comp.id} --teams {form.teams} --yes{isGcp ? ' --platform gcp' : ''}{!isGcp && form.scoring_vmid ? ` --scoring-vmid ${form.scoring_vmid}` : ''}{form.team_identifiers.trim() && ` --team-identifiers ${form.team_identifiers.trim()}`}{!isGcp && form.engine_mgmt_ip.trim() ? ` --engine-mgmt-ip ${form.engine_mgmt_ip.trim()}` : ''}
         </code>
         <div className="mt-6 flex justify-end gap-3">
           <Button onClick={() => setConfirm(false)}>Cancel</Button>
           <Button variant="primary" autoFocus disabled={submitting || !!vmidConflict} onClick={() => { setConfirm(false); submit('deploy') }}><Icon name="rocket" />Deploy</Button>
         </div>
       </Modal>
-      <Modal open={editing} onClose={() => setEditing(false)} title="Proxmox nodes" wide>
+      <Modal open={editing} onClose={() => setEditing(false)} title="Deploy targets" wide>
         <p className="mb-3 text-xs leading-relaxed text-faint">
-          Held by the dashboard (0600), never in the engine env. Tokens are write-only: leave blank
-          to keep the stored one. A run hands its selected nodes to the engine as the node list.
+          Held by the dashboard (0600), never in the engine env. Tokens and service-account keys are
+          write-only: leave blank to keep the stored one. A proxmox run hands its selected nodes to
+          the engine as the node list; a gcp run takes the target's project and zone instead.
         </p>
         <div className="space-y-3">
           {draft.map((n, i) => (
             <div key={i} className="space-y-2 rounded-xl bg-sunken p-3 shadow-inset">
-              <div className="grid grid-cols-4 gap-2">
-                <input className={`${inputCls} font-mono`} placeholder="name" value={n.name || ''} onChange={setRow(i, 'name')} />
-                <input className={`${inputCls} font-mono`} placeholder="https://host:8006" value={n.endpoint || ''} onChange={setRow(i, 'endpoint')} />
-                <input className={`${inputCls} font-mono`} placeholder="pve node" value={n.node || ''} onChange={setRow(i, 'node')} />
-                <input className={`${inputCls} font-mono`} placeholder="datastore" value={n.datastore || ''} onChange={setRow(i, 'datastore')} />
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                <input className={`${inputCls} font-mono`} placeholder="engine base vmid" value={n.engine_base_vmid || ''} onChange={setRow(i, 'engine_base_vmid')} />
-                <input className={`${inputCls} font-mono`} placeholder="engine mgmt IP" value={n.engine_mgmt_ip || ''} onChange={setRow(i, 'engine_mgmt_ip')} />
-                <input type="password" className={`${inputCls} font-mono`} placeholder={n.has_token ? 'token (kept)' : 'API token'} value={n.token || ''} onChange={setRow(i, 'token')} />
-                <Button type="button" onClick={() => setDraft((rows) => rows.filter((_, j) => j !== i))}>Remove</Button>
-              </div>
+              {(n.platform || 'proxmox') === 'gcp' ? <>
+                <div className="grid grid-cols-4 gap-2">
+                  <input className={`${inputCls} font-mono`} placeholder="target name" value={n.name || ''} onChange={setRow(i, 'name')} />
+                  <input className={`${inputCls} font-mono`} placeholder="project" value={n.project || ''} onChange={setRow(i, 'project')} />
+                  <input className={`${inputCls} font-mono`} placeholder="zone (us-central1-a)" value={n.zone || ''} onChange={setRow(i, 'zone')} />
+                  <Button type="button" onClick={() => setDraft((rows) => rows.filter((_, j) => j !== i))}>Remove</Button>
+                </div>
+                <textarea rows={3} className={`${inputCls} font-mono`}
+                  placeholder={n.has_credentials ? 'service-account JSON (kept)' : 'service-account JSON'}
+                  value={n.credentials || ''} onChange={setRow(i, 'credentials')} />
+              </> : <>
+                <div className="grid grid-cols-4 gap-2">
+                  <input className={`${inputCls} font-mono`} placeholder="name" value={n.name || ''} onChange={setRow(i, 'name')} />
+                  <input className={`${inputCls} font-mono`} placeholder="https://host:8006" value={n.endpoint || ''} onChange={setRow(i, 'endpoint')} />
+                  <input className={`${inputCls} font-mono`} placeholder="pve node" value={n.node || ''} onChange={setRow(i, 'node')} />
+                  <input className={`${inputCls} font-mono`} placeholder="datastore" value={n.datastore || ''} onChange={setRow(i, 'datastore')} />
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  <input className={`${inputCls} font-mono`} placeholder="engine base vmid" value={n.engine_base_vmid || ''} onChange={setRow(i, 'engine_base_vmid')} />
+                  <input className={`${inputCls} font-mono`} placeholder="engine mgmt IP" value={n.engine_mgmt_ip || ''} onChange={setRow(i, 'engine_mgmt_ip')} />
+                  <input type="password" className={`${inputCls} font-mono`} placeholder={n.has_token ? 'token (kept)' : 'API token'} value={n.token || ''} onChange={setRow(i, 'token')} />
+                  <Button type="button" onClick={() => setDraft((rows) => rows.filter((_, j) => j !== i))}>Remove</Button>
+                </div>
+              </>}
             </div>
           ))}
         </div>
         <div className="mt-4 flex items-center justify-between gap-3">
-          <Button type="button" onClick={() => setDraft((rows) => [...rows, { name: '', endpoint: '', node: '', datastore: '', engine_base_vmid: '', engine_mgmt_ip: '' }])}>Add node</Button>
+          <div className="flex gap-2">
+            <Button type="button" onClick={() => setDraft((rows) => [...rows, { platform: 'proxmox', name: '', endpoint: '', node: '', datastore: '', engine_base_vmid: '', engine_mgmt_ip: '' }])}>Add node</Button>
+            <Button type="button" onClick={() => setDraft((rows) => [...rows, { platform: 'gcp', name: '', project: '', zone: '', credentials: '' }])}>Add GCP target</Button>
+          </div>
           <div className="flex gap-3">
             <Button type="button" onClick={() => setEditing(false)}>Cancel</Button>
             <Button type="button" variant="primary" onClick={saveCatalog}>Save</Button>

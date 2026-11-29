@@ -6,6 +6,7 @@ the systemd unit, whose PATH is `/usr/local/bin:/usr/bin` — while opencode ins
 degrades to watchdog-only defense while still reporting a "successful" scrim.
 """
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -218,3 +219,33 @@ def test_artifacts_root_falls_back_to_the_flushed_copy(tmp_path, monkeypatch):
     (ws / ".automated-tests").mkdir(parents=True)
     run["params"]["_destroy_comp_dir"] = str(ws)
     assert artifacts_root(run) == ws / ".automated-tests"
+
+
+def test_a_followup_action_takes_the_platform_its_workspace_records(monkeypatch, tmp_path):
+    """verify/destroy/scrim on a gcp range submit without a platform: the workspace's own
+    record must supply it, or _driver_env never materializes the service-account key and the
+    driver refuses at its gcp identity gate."""
+    monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path / "data"))
+    comp = tmp_path / "data" / "competitions" / "mini"
+    comp.mkdir(parents=True)
+    (comp / "Compfile").write_text("name mini\n")
+    ws = tmp_path / "runs" / "run-a" / "comp"
+    ws.mkdir(parents=True)
+    (ws / "estate-state.json").write_text(json.dumps(
+        {"identity": {"comp_name": "mini", "run_id": "run-a", "platform": "gcp"},
+         "resources": []}))
+    store = Store(tmp_path / "db.sqlite3")
+    run_dir = ws.parent
+    store.create_run("run-a", "mini", "deploy", "main", {}, run_dir, run_dir / "run.log")
+    store.update_run("run-a", state="succeeded", returncode=0)
+    manager = RunManager(store, None)
+    manager._emit = lambda *a, **k: None
+    manager.runs_dir = tmp_path / "runs"
+    monkeypatch.setattr(RunManager, "ensure_repos", lambda self: None)
+    monkeypatch.setattr(RunManager, "refresh_comps", lambda self: None)
+    monkeypatch.setattr("dashboard.runner.missing_driver_deps", lambda: [])
+    captured = {}
+    monkeypatch.setattr(RunManager, "_run",
+                        lambda self, record, *a, **k: captured.update(record))
+    manager.submit("mini", "destroy", "main", {"comp_dir": str(ws)})
+    assert captured["params"]["platform"] == "gcp"

@@ -97,7 +97,7 @@ export default function Comps() {
       <div className="rise rise-1 mb-10 text-center">
         <h1 className="display break-words text-4xl sm:text-6xl">Competitions</h1>
         <p className="mt-3 text-muted">
-          {comps ? `${comps.length} competition${comps.length === 1 ? '' : 's'}` : '…'} · author boxes, services and misconfigs, then deploy to Proxmox
+          {comps ? `${comps.length} competition${comps.length === 1 ? '' : 's'}` : '…'} · author boxes, services and misconfigs, then deploy to Proxmox or Google Cloud
         </p>
       </div>
 

@@ -25,6 +25,15 @@ describe('range presentation', () => {
     expect(summary.pending_requests).toBe(1)
     expect(rangeIssues(summary).map((item) => item.kind)).toEqual(['requests', 'degradation'])
   })
+  it('carries the range platform and its gcp identity', () => {
+    const gcp = detailSummary({ ...base, platform: 'gcp', endpoint: 'gcp://proj/us-central1-a',
+      gcp: { project: 'proj', zone: 'us-central1-a' }, inventory: {} })
+    expect(gcp.platform).toBe('gcp')
+    expect(gcp.endpoint).toBe('gcp://proj/us-central1-a')
+    expect(gcp.gcp).toEqual({ project: 'proj', zone: 'us-central1-a' })
+    // A pre-split workspace records no platform; it is a proxmox range.
+    expect(detailSummary({ ...base, inventory: {} }).platform).toBe('proxmox')
+  })
   it('never claims recorded VMs the inventory does not show', () => {
     const { has_recorded_vms, ...withoutFlag } = base
     expect(detailSummary({ ...withoutFlag, state: 'live', inventory: {} }).has_recorded_vms).toBe(false)

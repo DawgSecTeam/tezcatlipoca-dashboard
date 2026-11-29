@@ -115,9 +115,10 @@ function RangeCard({ range }) {
       )}
 
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+        <span className="chip bg-sunken px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-faint">{range.platform === 'gcp' ? 'GCP' : 'Proxmox'}</span>
         <span><b className="tabular-nums text-fg">{range.counts?.teams ?? '—'}</b> teams</span>
         <span><b className="tabular-nums text-fg">{range.counts?.boxes ?? '—'}</b> boxes</span>
-        {!!range.nodes?.length && <span className="truncate font-mono text-faint" title={range.nodes.join(', ')}>{range.nodes.join(',')}</span>}
+        {!!range.nodes?.length && <span className="truncate font-mono text-faint" title={`${range.platform === 'gcp' ? 'Zone' : 'Node'}: ${range.nodes.join(', ')}`}>{range.nodes.join(',')}</span>}
       </p>
 
       <Link to={base} className="btn btn-primary mt-auto w-full">Open range<Icon name="chevron" className="h-3.5 w-3.5" /></Link>

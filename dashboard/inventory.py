@@ -35,10 +35,14 @@ def build_inventory(store, run, rng=None):
     boxes = _snapshot_boxes(ws, document, run["comp_id"])
     resources = estate.resources(ws)
     identifiers = _team_identifiers(ws, state)
-    teams = _teams_from_resources(resources, identifiers, _targets(state), boxes)
-    networks = _networks_from_resources(resources, identifiers, state)
-    machines = _machines_from_resources(resources, state, teams, ws, document)
+    # One range runs one platform, recorded by the engine in the document's identity; a
+    # document without one is a pre-split proxmox range.
+    platform = state.get("platform") or "proxmox"
+    teams = _teams_from_resources(resources, identifiers, _targets(state), boxes, platform)
+    networks = _networks_from_resources(resources, identifiers, state, platform)
+    machines = _machines_from_resources(resources, state, teams, ws, document, platform)
     return {
+        "platform": platform,
         # Mirrors /api/ranges minus its run history: the page already holds the run it is
         # showing, and a range's whole history must not ride in on every inventory read.
         "range": {k: v for k, v in (rng or {"key": key}).items() if k != "runs"},
@@ -121,7 +125,7 @@ def _targets(state):
     return rows if isinstance(rows, dict) else {}
 
 
-def _teams_from_resources(resources, identifiers, targets, boxes):
+def _teams_from_resources(resources, identifiers, targets, boxes, platform="proxmox"):
     """The recorded team boxes, grouped into the teams the roster names.
 
     A team box's recorded name is the deploy's vm_name (`team1-web01`, `113-web01` for
@@ -130,8 +134,12 @@ def _teams_from_resources(resources, identifiers, targets, boxes):
     """
     by_identifier = {v: k for k, v in identifiers.items()}
     last_octet = {b["name"]: b.get("last_octet") for b in boxes if b.get("name")}
+    # The engine holds .1 of each team subnet on proxmox, but GCP's fabric owns .1 and the
+    # engine takes .2 (common/utils.engine_team_gateway); showing .1 on a gcp range points
+    # operators at the fabric gateway, not the engine.
+    gateway = "2" if platform == "gcp" else "1"
     teams = {k: {"key": k, "identifier": v, "subnet": f"192.168.{v}.0/24",
-                 "engine_ip": f"192.168.{v}.1", "boxes": []}
+                 "engine_ip": f"192.168.{v}.{gateway}", "boxes": []}
              for k, v in identifiers.items() if v}
     for row in resources:
         if row.get("kind") != "team_box":
@@ -156,7 +164,9 @@ def _teams_from_resources(resources, identifiers, targets, boxes):
     return [teams[k] for k in sorted(teams, key=_team_order)]
 
 
-def _networks_from_resources(resources, identifiers, state):
+def _networks_from_resources(resources, identifiers, state, platform="proxmox"):
+    if platform == "gcp":
+        return _gcp_networks(resources, identifiers)
     by_identifier = {v: k for k, v in identifiers.items()}
     engine_node = state.get("node") or ""
     out = []
@@ -183,7 +193,38 @@ def _networks_from_resources(resources, identifiers, state):
     return out
 
 
-def _machines_from_resources(resources, state, teams, ws, document):
+def _gcp_networks(resources, identifiers):
+    """GCP records the per-run VPC and its subnets by name (no bridge, no node): the last
+    dash segment names the role (`-mgmt`, `-t<id>`, `-w<id>`, `-red`)."""
+    by_identifier = {v: k for k, v in identifiers.items()}
+    out = []
+    for row in resources:
+        kind, name = row.get("kind"), str(row.get("name") or "")
+        if kind == "network":
+            out.append({"name": name, "node": None, "kind": "vpc", "teams": [],
+                        "comment": "per-run VPC"})
+            continue
+        if kind != "subnet":
+            continue
+        suffix = name.rsplit("-", 1)[-1]
+        if suffix == "mgmt":
+            role, comment = "mgmt", "engine management"
+        elif suffix == "red":
+            role, comment = "red", "red segment"
+        elif suffix.startswith("t"):
+            role, comment = "team", "team subnet"
+        elif suffix.startswith("w"):
+            role, comment = "transit", "team transit"
+        else:
+            role, comment = "subnet", ""
+        identifier = suffix[1:] if suffix[:1] in ("t", "w") else ""
+        out.append({"name": name, "node": None, "kind": role,
+                    "teams": [by_identifier[identifier]] if identifier in by_identifier else [],
+                    "comment": comment})
+    return out
+
+
+def _machines_from_resources(resources, state, teams, ws, document, platform="proxmox"):
     machines = {}
     engine = next((r for r in resources if r.get("kind") == "engine"), None)
     if engine:
@@ -199,24 +240,35 @@ def _machines_from_resources(resources, state, teams, ws, document):
     if red01:
         machines["red01"] = red01
     template = next((r for r in resources if r.get("kind") == "engine_template"), None)
-    vmid = state.get("engine_template_vmid") or (template or {}).get("vmid")
-    if vmid:
-        entry = {"vmid": vmid}
-        if template and template.get("node"):
-            entry["node"] = template["node"]
-        machines["engine_template"] = entry
-    goldens = state.get("golden_template_ids")
-    if not goldens:
-        # The document's golden records are named `golden-<box>`; the flat map is richer
-        # (it survives the resource being forgotten) so it wins when present.
-        goldens = {str(r["name"])[len("golden-"):]: r.get("vmid")
-                   for r in resources
-                   if r.get("kind") == "golden" and r.get("vmid")
-                   and str(r.get("name") or "").startswith("golden-")}
-    if goldens:
-        machines["goldens"] = ([{"name": name, "vmid": vmid} for name, vmid in goldens.items()]
-                               if isinstance(goldens, dict)
-                               else [{"vmid": vmid} for vmid in goldens])
+    if platform == "gcp":
+        # A gcp engine template is an IMAGE; the recorded vmid is a synthetic unit id, not
+        # something a compute API resolves. The record's name is the image name.
+        if template:
+            machines["engine_template"] = {"name": template.get("name")}
+    else:
+        vmid = state.get("engine_template_vmid") or (template or {}).get("vmid")
+        if vmid:
+            entry = {"vmid": vmid}
+            if template and template.get("node"):
+                entry["node"] = template["node"]
+            machines["engine_template"] = entry
+    if platform == "gcp":
+        goldens = state.get("golden_template_ids") or {}
+        if goldens:
+            machines["goldens"] = [{"name": f"golden-{name}"} for name in goldens]
+    else:
+        goldens = state.get("golden_template_ids")
+        if not goldens:
+            # The document's golden records are named `golden-<box>`; the flat map is richer
+            # (it survives the resource being forgotten) so it wins when present.
+            goldens = {str(r["name"])[len("golden-"):]: r.get("vmid")
+                       for r in resources
+                       if r.get("kind") == "golden" and r.get("vmid")
+                       and str(r.get("name") or "").startswith("golden-")}
+        if goldens:
+            machines["goldens"] = ([{"name": name, "vmid": vmid} for name, vmid in goldens.items()]
+                                   if isinstance(goldens, dict)
+                                   else [{"vmid": vmid} for vmid in goldens])
     return machines
 
 

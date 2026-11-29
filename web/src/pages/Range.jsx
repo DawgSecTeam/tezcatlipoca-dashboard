@@ -126,14 +126,21 @@ function TeamsGlance({ range, summary }) {
 
 function RangeFacts({ range, summary }) {
   const origin = range.runs.find((run) => run.id === range.deploy_run_id)
+  const platform = summary.platform || 'proxmox'
+  const gcp = summary.gcp
   const facts = [
     // "Deployed" is only true once something is up; a range still building has started its
     // deploy run, and the range page claimed it had deployed 5 minutes ago.
     [range.state === 'building' ? 'Deploy started' : range.deploy_failed ? 'Deploy failed' : 'Deployed', range.deployed_at || origin?.created_at ? agoMs(range.deployed_at || origin?.created_at) : '—'],
     ['Deployed by', range.deploy_run_id ? <Link to={`/ranges/${range.id}/activity?operation=${range.deploy_run_id}`} className="text-accent hover:underline">{range.deploy_run_id}</Link> : '—'],
+    ['Platform', platform === 'gcp' ? 'Google Cloud' : 'Proxmox'],
     ['Engine ref', range.engine_ref || '—'],
     ['Engine IP', summary.engine_ip || '—'],
-    ['Nodes', summary.nodes.join(', ') || '—'],
+    // A gcp range lives in one project/zone and has no Proxmox nodes to name.
+    ...(platform === 'gcp'
+      ? [['Zone', gcp?.zone || summary.nodes.join(', ') || '—'],
+         ['Project', gcp?.project || '—']]
+      : [['Nodes', summary.nodes.join(', ') || '—']]),
     ['Recorded', `${summary.counts.teams ?? '—'} teams · ${summary.counts.boxes ?? '—'} boxes · ${summary.counts.networks ?? '—'} networks`],
     // The workspace path is the operator's handle on this range everywhere else (logs,
     // commands, the evidence dir): it belongs with the range's facts, not in a debug strip

@@ -1,7 +1,7 @@
 // Shared, recorded workspace machines. These records are not a hypervisor power check.
 import { Card } from './ui'
 
-export default function MachineInventory({ machines }) {
+export default function MachineInventory({ machines, platform = 'proxmox' }) {
   const engine = machines?.scoring_engine
   const red = machines?.red01
   const template = machines?.engine_template
@@ -12,6 +12,11 @@ export default function MachineInventory({ machines }) {
     ...(machines?.goldens || []).map((golden) => ({ ...golden, role: 'Golden image', ips: [] })),
   ].filter(Boolean)
   if (!rows.length) return null
+  // A gcp record's vmid is the engine's synthetic unit id, not a compute API identity, and
+  // its node is the zone. Say so instead of labelling both with Proxmox nouns.
+  const unitLabel = platform === 'gcp' ? 'Unit' : 'VMID'
+  const locationLabel = platform === 'gcp' ? 'Zone' : 'Node'
+  const showUnit = rows.some((row) => row.vmid != null)
   const showNode = rows.some((row) => row.node)
   const showIps = rows.some((row) => row.ips.length)
   return (
@@ -26,8 +31,8 @@ export default function MachineInventory({ machines }) {
             <tr className="border-t border-line text-[11px] font-semibold uppercase tracking-wider text-faint">
               <th className="px-4 py-2">Role</th>
               <th className="px-4 py-2">Name</th>
-              <th className="px-4 py-2">VMID</th>
-              {showNode && <th className="px-4 py-2">Node</th>}
+              {showUnit && <th className="px-4 py-2">{unitLabel}</th>}
+              {showNode && <th className="px-4 py-2">{locationLabel}</th>}
               {showIps && <th className="px-4 py-2">Recorded addresses</th>}
             </tr>
           </thead>
@@ -36,7 +41,7 @@ export default function MachineInventory({ machines }) {
               <tr key={`${row.role}-${row.vmid}-${index}`} className="text-sm">
                 <td className="whitespace-nowrap px-4 py-2 text-muted">{row.role}</td>
                 <td className="px-4 py-2 font-mono text-xs">{row.name || '—'}</td>
-                <td className="px-4 py-2 font-mono text-xs tabular-nums text-muted">{row.vmid ?? '—'}</td>
+                {showUnit && <td className="px-4 py-2 font-mono text-xs tabular-nums text-muted">{row.vmid ?? '—'}</td>}
                 {showNode && <td className="px-4 py-2 font-mono text-xs text-muted">{row.node || '—'}</td>}
                 {showIps && <td className="px-4 py-2 font-mono text-xs text-muted"><div className="flex flex-wrap gap-x-3 gap-y-1">{row.ips.length ? row.ips.map((ip, i) => <span key={`${ip}-${i}`}>{ip}</span>) : '—'}</div></td>}
               </tr>

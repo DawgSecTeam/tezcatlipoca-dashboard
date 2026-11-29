@@ -8,7 +8,8 @@ import { EmptyState, Icon } from './kit'
 import { DEPLOY_STAGES } from './runui'
 import MachineInventory from './MachineInventory'
 
-const NET_KIND = { team: 'Team', transit: 'Transit', satellite: 'Satellite', red: 'Red segment' }
+const NET_KIND = { team: 'Team', transit: 'Transit', satellite: 'Satellite', red: 'Red segment',
+  vpc: 'VPC', mgmt: 'Management', subnet: 'Subnet' }
 
 // The deploy state stores the last phase as a number; a bare "8" told the operator nothing.
 const phaseName = (n) => {
@@ -41,6 +42,8 @@ const Bool = ({ v }) => (v == null
 function DeployFacts({ deploy, linked = true }) {
   if (!deploy) return null
   const degradations = deploy.degradations || []
+  // A gcp identity (gcp://project/zone) is a recorded fact, not a URL to open.
+  const endpointUrl = /^https?:/i.test(deploy.endpoint || '')
   return (
     <Card className="p-5">
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -57,11 +60,11 @@ function DeployFacts({ deploy, linked = true }) {
         <Fact k="Multi-node"><Bool v={deploy.multi_node} /></Fact>
         {deploy.endpoint && (
           <Fact k="Endpoint">
-            {linked
+            {linked && endpointUrl
               ? <a href={deploy.endpoint} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-accent hover:underline">{deploy.endpoint}</a>
-              // The endpoint is a recorded fact on a retired/failed range; the host behind it
-              // was torn down, so a link would only time out.
-              : <span className="break-all font-mono text-xs text-faint" title="Recorded endpoint — this range is retired or its teardown failed">{deploy.endpoint}</span>}
+              // The endpoint is a recorded fact on a retired/failed range (the host behind it
+              // was torn down) or a gcp project/zone identity — neither is a link.
+              : <span className="break-all font-mono text-xs text-faint" title={endpointUrl ? 'Recorded endpoint — this range is retired or its teardown failed' : 'GCP range identity (project/zone)'}>{deploy.endpoint}</span>}
           </Fact>
         )}
       </div>
@@ -79,14 +82,14 @@ function DeployFacts({ deploy, linked = true }) {
   )
 }
 
-function Networks({ networks }) {
+function Networks({ networks, platform }) {
   return (
     <Card className="overflow-hidden">
       <h3 className="px-5 pt-4 pb-3 text-sm font-semibold">Networks <span className="font-normal text-faint">{networks.length}</span></h3>
       <div className="overflow-x-auto"><table className="w-full text-left">
         <thead>
           <tr className="border-t-2 border-line text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <TH>Name</TH><TH>Kind</TH><TH>Node</TH><TH>Teams</TH><TH>Comment</TH>
+            <TH>Name</TH><TH>Kind</TH><TH>{platform === 'gcp' ? 'Zone' : 'Node'}</TH><TH>Teams</TH><TH>Comment</TH>
           </tr>
         </thead>
         <tbody className="divide-y-2 divide-line">
@@ -192,8 +195,8 @@ export default function RunInfra({ run, comp, inventory, teardownFailed = false 
 
       <DeployFacts deploy={inventory.deploy} linked={!retired && !failed} />
       {(journal || retired || failed) && <TeardownJournal teardown={teardown} opHref={opHref} failed={failed} />}
-      <MachineInventory machines={inventory.machines} />
-      {networks.length > 0 && <Networks networks={networks} />}
+      <MachineInventory machines={inventory.machines} platform={inventory.platform} />
+      {networks.length > 0 && <Networks networks={networks} platform={inventory.platform} />}
 
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

@@ -307,3 +307,52 @@ def test_inventory_route_404_for_unknown_run(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from dashboard.app import create_app
     assert TestClient(create_app()).get("/api/runs/run-nope/inventory").status_code == 404
+
+
+GCP_DOCUMENT = {
+    "identity": {"comp_name": "comp-a", "run_id": "run-1", "platform": "gcp",
+                 "scoring_vm_id": 1000, "engine_mgmt_ip": "34.59.10.7"},
+    "secrets": {"teams": {"team1": {"identifier": "101", "password": "SUPERSECRET-team"}}},
+    "roster": {"boxes": [{"name": "dc01", "last_octet": 2},
+                         {"name": "web01", "last_octet": 4}],
+               "targets": {"team1-web01": {"ip": "192.168.101.4"}}},
+    "templates": {"engine_template_vmid": 1140,
+                  "golden_template_ids": {"dc01": 1210, "web01": 1212}},
+    "resources": [
+        {"kind": "network", "node": "", "name": "tz-comp-a-0e6474eb"},
+        {"kind": "subnet", "node": "", "name": "tz-comp-a-0e6474eb-mgmt"},
+        {"kind": "subnet", "node": "", "name": "tz-comp-a-0e6474eb-t101"},
+        {"kind": "subnet", "node": "", "name": "tz-comp-a-0e6474eb-w101"},
+        {"kind": "subnet", "node": "", "name": "tz-comp-a-0e6474eb-red"},
+        {"kind": "engine", "node": "us-central1-a",
+         "name": "tz-comp-a-0e6474eb-quotient-engine", "vmid": 1000},
+        {"kind": "team_box", "node": "us-central1-a", "name": "team1-web01", "vmid": 1212},
+        {"kind": "engine_template", "node": "us-central1-a",
+         "name": "tz-comp-a-0e6474eb-engine-img"},
+    ],
+    "run": {"last_phase": 8, "deployed_endpoint": "gcp://proj/us-central1-a"},
+}
+
+
+def test_gcp_ranges_project_their_own_shape(tmp_path, monkeypatch):
+    """A gcp range records a VPC and subnets, not bridges; its templates are images and its
+    engine holds .2 of each team subnet (the fabric owns .1)."""
+    ws = tmp_path / "data" / "runs" / "run-1" / "comp"
+    ws.mkdir(parents=True)
+    (ws / "estate-state.json").write_text(json.dumps(GCP_DOCUMENT))
+    _comp(tmp_path, monkeypatch)
+    run = _run(tmp_path, ws)
+    payload = build_inventory(FakeStore([run]), run)
+    assert payload["platform"] == "gcp"
+    assert payload["teams"][0]["engine_ip"] == "192.168.101.2"
+    kinds = {n["name"].rsplit("-", 1)[-1]: n["kind"] for n in payload["networks"]}
+    assert kinds == {"0e6474eb": "vpc", "mgmt": "mgmt", "t101": "team",
+                     "w101": "transit", "red": "red"}
+    team_subnet = next(n for n in payload["networks"] if n["kind"] == "team")
+    assert team_subnet["teams"] == ["team1"]
+    # An image has no vmid to show; the synthetic unit id is not a compute identity.
+    assert payload["machines"]["engine_template"] == {
+        "name": "tz-comp-a-0e6474eb-engine-img"}
+    assert payload["machines"]["goldens"] == [{"name": "golden-dc01"},
+                                              {"name": "golden-web01"}]
+    assert payload["deploy"]["endpoint"] == "gcp://proj/us-central1-a"

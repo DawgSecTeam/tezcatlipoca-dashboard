@@ -169,6 +169,10 @@ def range_view(key, runs, reclaim=None):
         "key": key,
         "comp_id": runs[0]["comp_id"],
         "state": state,
+        # The platform is the run's own record (one range, one platform): a gcp range has a
+        # project/zone endpoint and no Proxmox nodes, so the board must know which it is.
+        "platform": flat.get("platform") or "proxmox",
+        "endpoint": flat.get("deployed_endpoint"),
         # `live` means "this range still has a claim on the estate": a failed deploy holding
         # leftover VMs stays on the board (its leftovers collide with every later deploy),
         # while a failed range that owns nothing drops off.
@@ -250,7 +254,7 @@ _RUN_FIELDS = ("id", "action", "state", "stage", "returncode", "created_at", "st
                "ended_at", "engine_head")
 _PARAM_FIELDS = ("teams", "team", "boxes", "mode", "comp_dir", "_destroy_comp_dir", "nodes",
                  "engine_node", "team_node", "engine_mgmt_ip", "team_identifiers",
-                 "scoring_vmid", "start_after_deploy", "auto_reclaim")
+                 "scoring_vmid", "start_after_deploy", "auto_reclaim", "platform")
 
 
 def run_view(run, detail=False):
@@ -301,10 +305,21 @@ def range_summary(rng, inventory, requests):
                                                "workspace_missing", "teams")}
     engine_ip = (machines.get("scoring_engine") or {}).get("mgmt_ip") or _engine_ip(rng["key"])
     state = estate.load_flat(rng["key"])
+    platform = state.get("platform") or "proxmox"
+    endpoint = state.get("deployed_endpoint") or ""
+    # A gcp range's endpoint is its identity (`gcp://<project>/<zone>`), so the board can
+    # label where the range lives without knowing the catalog.
+    gcp = None
+    if platform == "gcp" and endpoint.startswith("gcp://"):
+        project, _, zone = endpoint[len("gcp://"):].partition("/")
+        gcp = {"project": project, "zone": zone or None}
     summary.update({
         "counts": inventory["counts"],
         "nodes": sorted(node for node in nodes if node),
         "engine_ip": engine_ip,
+        "platform": platform,
+        "endpoint": endpoint or None,
+        **({"gcp": gcp} if gcp else {}),
         "deployed_at": origin.get("created_at") if origin else None,
         # Recorded workspace flags, not an engine observation: scoring state reaches
         # the board only through scoring_cache's cached background poll.

@@ -585,7 +585,7 @@ export function NewRunModal({ open, onClose, comps, initial = {}, onSubmitted, a
 }
 
 function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
-  const [form, setForm] = useState({ comp_id: '', engine_ref: '', teams: 2, scoring_vmid: '', start_after_deploy: false, engine_node: '', team_node: '', nodes: [] })
+  const [form, setForm] = useState({ comp_id: '', engine_ref: '', teams: 2, scoring_vmid: '', start_after_deploy: false, engine_node: '', team_node: '', nodes: [], platform: 'proxmox' })
   const [catalog, setCatalog] = useState([])
   const [detail, setDetail] = useState(null)
   const [activeRuns, setActiveRuns] = useState([])
@@ -595,11 +595,15 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
   useEffect(() => {
     if (!open) return
     setForm({ comp_id: '', engine_ref: '', teams: 2, scoring_vmid: '', start_after_deploy: false,
-      engine_node: '', team_node: '', nodes: [], ...initial, action: undefined })
+      engine_node: '', team_node: '', nodes: [], platform: 'proxmox', ...initial, action: undefined })
     setErr(null); setDetail(null); setSubmitting(false); busy.current = false
     api.nodes().then((c) => {
-      setCatalog(c.nodes || [])
-      setForm((f) => ({ ...f, nodes: (c.nodes || []).map((n) => n.name) }))
+      const all = c.nodes || []
+      const prox = all.filter((n) => (n.platform || 'proxmox') === 'proxmox')
+      const gcp = all.find((n) => n.platform === 'gcp')
+      setCatalog(all)
+      setForm((f) => ({ ...f, nodes: prox.map((n) => n.name),
+                        platform: prox.length || !gcp ? 'proxmox' : 'gcp' }))
     }).catch(() => {})
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   // The chosen competition's own definition drives the footprint and the no-boxes guard;
@@ -627,7 +631,12 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
   const teams = Number(form.teams) || 0
   const boxes = detail?.boxes || []
   const sum = (key) => boxes.reduce((total, box) => total + (Number(box[key]) || 0), 0)
-  const selected = catalog.filter((n) => form.nodes.includes(n.name))
+  // The catalog carries both backends; a gcp run takes no node list (its zone is the
+  // catalog's gcp target), so only proxmox hosts appear as placement choices.
+  const proxmoxNodes = catalog.filter((n) => (n.platform || 'proxmox') === 'proxmox')
+  const gcpTarget = catalog.find((n) => n.platform === 'gcp')
+  const isGcp = form.platform === 'gcp'
+  const selected = proxmoxNodes.filter((n) => form.nodes.includes(n.name))
   const toggleNode = (name) => setForm((f) => ({
     ...f, nodes: f.nodes.includes(name) ? f.nodes.filter((x) => x !== name) : [...f.nodes, name],
     engine_node: f.engine_node === name && !f.nodes.includes(name) ? '' : f.engine_node,
@@ -640,8 +649,11 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
     try {
       const run = await api.submitRun({
         comp_id: form.comp_id, action: 'deploy', engine_ref: form.engine_ref, teams,
-        scoring_vmid: form.scoring_vmid ? Number(form.scoring_vmid) : null,
-        engine_node: form.engine_node, team_node: form.team_node, nodes: form.nodes,
+        // A gcp run takes no node list and no Proxmox VMID: its zone is the catalog entry.
+        platform: form.platform,
+        scoring_vmid: isGcp || !form.scoring_vmid ? null : Number(form.scoring_vmid),
+        engine_node: isGcp ? '' : form.engine_node,
+        team_node: isGcp ? '' : form.team_node, nodes: isGcp ? [] : form.nodes,
         // deploy and start are separate steps; the checkbox buys the one-shot back
         ...(form.start_after_deploy ? { params: { start_after_deploy: true } } : {}),
       })
@@ -693,42 +705,70 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
                   <input className={`${inputCls} font-mono`} value={form.engine_ref} placeholder="main"
                     onChange={(e) => setForm({ ...form, engine_ref: e.target.value })} />
                 </Field>
-                <Field label="Engine VM ID" hint="Free Proxmox VMID; preflight refuses collisions.">
-                  <input inputMode="numeric" className={`${inputCls} font-mono`} value={form.scoring_vmid} placeholder="auto"
-                    onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} />
-                </Field>
-                <Field label="Team pin" hint="Pin one team to one node as number=node, e.g. 130=node-a. Teams without a pin fill the selected nodes in order.">
-                  <input className={`${inputCls} font-mono`} placeholder="e.g. 130=node-a" value={form.team_node}
-                    onChange={(e) => setForm({ ...form, team_node: e.target.value })} />
-                </Field>
+                {!isGcp && <>
+                  <Field label="Engine VM ID" hint="Free Proxmox VMID; preflight refuses collisions.">
+                    <input inputMode="numeric" className={`${inputCls} font-mono`} value={form.scoring_vmid} placeholder="auto"
+                      onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} />
+                  </Field>
+                  <Field label="Team pin" hint="Pin one team to one node as number=node, e.g. 130=node-a. Teams without a pin fill the selected nodes in order.">
+                    <input className={`${inputCls} font-mono`} placeholder="e.g. 130=node-a" value={form.team_node}
+                      onChange={(e) => setForm({ ...form, team_node: e.target.value })} />
+                  </Field>
+                </>}
               </div>
             </details>
           </div>
           <div>
-            <span className="label">Proxmox placement</span>
-            <div className="space-y-2">
-              {!catalog.length && <p className="text-xs text-faint">The node catalog is empty — add hosts on a competition page; this deploy then uses the service .env node.</p>}
-              {catalog.map((n) => (
-                <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
-                  <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
-                  <span className="font-mono">{n.name}</span>
-                  {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
-                  <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
-                </label>
-              ))}
-              {!!selected.length && <>
-                <Field label="Engine node"><select className={inputCls} value={form.engine_node} onChange={(e) => setForm({ ...form, engine_node: e.target.value })}>
-                  <option value="">Auto — node hosting the most teams</option>
-                  {selected.map((n) => <option key={n.name} value={n.name}>{n.name}</option>)}
-                </select></Field>
-              </>}
-            </div>
-            <span className="mt-1 block text-xs text-faint">{selected.length ? 'The engine node hosts the scoring engine; teams fill the selected nodes in order.' : 'Nothing selected — the run falls back to the service .env (single node).'}</span>
+            {gcpTarget && (
+              <div className="mb-4">
+                <span className="label">Platform</span>
+                <div className="flex gap-2">
+                  <Button type="button" variant={isGcp ? undefined : 'primary'}
+                    onClick={() => setForm({ ...form, platform: 'proxmox' })}>Proxmox</Button>
+                  <Button type="button" variant={isGcp ? 'primary' : undefined}
+                    onClick={() => setForm({ ...form, platform: 'gcp', nodes: [], scoring_vmid: '',
+                                             engine_node: '', team_node: '' })}>Google Cloud</Button>
+                </div>
+              </div>
+            )}
+            {isGcp ? (
+              <div>
+                <span className="label">GCP target</span>
+                <div className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+                  {gcpTarget ? <>
+                    <span className="font-mono">{gcpTarget.name}</span>
+                    <span className="font-mono text-[11px] text-faint">{gcpTarget.project}/{gcpTarget.zone}</span>
+                    {!gcpTarget.has_credentials && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no key</span>}
+                  </> : <span className="text-danger">No gcp target in the node catalog.</span>}
+                </div>
+              </div>
+            ) : <>
+              <span className="label">Proxmox placement</span>
+              <div className="space-y-2">
+                {!proxmoxNodes.length && <p className="text-xs text-faint">The node catalog is empty — add hosts on a competition page; this deploy then uses the service .env node.</p>}
+                {proxmoxNodes.map((n) => (
+                  <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+                    <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
+                    <span className="font-mono">{n.name}</span>
+                    {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
+                    <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
+                  </label>
+                ))}
+                {!!selected.length && <>
+                  <Field label="Engine node"><select className={inputCls} value={form.engine_node} onChange={(e) => setForm({ ...form, engine_node: e.target.value })}>
+                    <option value="">Auto — node hosting the most teams</option>
+                    {selected.map((n) => <option key={n.name} value={n.name}>{n.name}</option>)}
+                  </select></Field>
+                </>}
+              </div>
+              <span className="mt-1 block text-xs text-faint">{selected.length ? 'The engine node hosts the scoring engine; teams fill the selected nodes in order.' : 'Nothing selected — the run falls back to the service .env (single node).'}</span>
+            </>}
           </div>
         </div>
         <div className="flex justify-end gap-3 pt-1">
           <Button type="button" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={submitting || !form.comp_id || (!!detail && !boxes.length)}>
+          <Button variant="primary" disabled={submitting || !form.comp_id || (!!detail && !boxes.length)
+            || (isGcp && !gcpTarget?.has_credentials)}>
             <Icon name="rocket" />{submitting ? 'Deploying…' : `Deploy ${teams} team${teams === 1 ? '' : 's'}`}
           </Button>
         </div>

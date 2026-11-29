@@ -45,6 +45,9 @@ class RunBody(BaseModel):
     engine_node: str = ""
     team_node: str = ""
     nodes: list[str] = []
+    # The deploy backend for a new range (proxmox|gcp); empty keeps the historical proxmox
+    # default. A follow-up action derives it from the range's own state instead.
+    platform: str = ""
     # Names the workspace a range action must act on. Optional: without it the manager
     # resolves the competition own range workspace.
     comp_dir: str = ""
@@ -127,6 +130,8 @@ def create_app():
             defaults.insert(0, ("teams", body.teams))
         for key, val in defaults:
             params.setdefault(key, val)
+        if body.platform:
+            params.setdefault("platform", body.platform)
         # Only `params` reaches the runner, so a top-level comp_dir used to be dropped
         # silently and the action fell through to range auto-resolution — which then targeted
         # whatever workspace looked newest (live 2026-10-15: a refused run stub shadowed the
