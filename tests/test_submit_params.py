@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from dashboard.runner import RunManager, build_command
+from dashboard.runner import RunManager, RunRefused, build_command
 from dashboard.store import Store
 
 
@@ -87,3 +87,13 @@ def test_deploy_still_coerces_the_team_count(tmp_path, monkeypatch):
     mgr = _manager(tmp_path, monkeypatch)
     rec = mgr.submit("comp-a", "deploy", "main", {"teams": "3"})
     assert rec["params"]["teams"] == 3
+
+
+def test_missing_competition_reports_the_stale_definitions_pull(tmp_path, monkeypatch):
+    mgr = _manager(tmp_path, monkeypatch)
+    monkeypatch.setattr(RunManager, "refresh_comps",
+                        lambda self: "error: Your local changes would be overwritten")
+    with pytest.raises(RunRefused) as refused:
+        mgr.submit("gone", "deploy", "main", {"teams": 1})
+    assert "no such competition: gone" in str(refused.value)
+    assert "Your local changes would be overwritten" in str(refused.value)

@@ -297,13 +297,19 @@ class RunManager:
             log.info("cloned %s repo into %s", label, repo)
 
     def refresh_comps(self):
+        """Pull the definitions repo; return the failure text (empty on success).
+
+        A stale checkout is usable, so the failure stays non-fatal — but it must reach the
+        caller: a competition added upstream then reads as "missing", and a warning nobody
+        reads was the only trace (live 2026-11-29: six weeks of stale definitions, a dirty
+        checkout refusing every ff-only pull)."""
         proc = subprocess.run(["git", "-C", str(self.comps_repo), "pull", "--ff-only"],
                               capture_output=True, text=True)
         if proc.returncode != 0:
-            # A stale definitions checkout is usable; make the drift visible instead of
-            # silently running last week's competition.
-            log.warning("cannot refresh competitions repo: %s",
-                        (proc.stderr or proc.stdout or "").strip()[-300:])
+            detail = (proc.stderr or proc.stdout or "").strip()[-300:]
+            log.warning("cannot refresh competitions repo: %s", detail)
+            return detail
+        return ""
 
     # ---- lifecycle ----
 
@@ -341,10 +347,11 @@ class RunManager:
             raise RunRefused("a gcp run takes no node selection — its zone comes from the "
                              "gcp catalog entry")
         self.ensure_repos()
-        self.refresh_comps()
+        stale = self.refresh_comps()
         comp_src = self.comps_repo / comp_id
         if not (comp_src / "Compfile").exists():
-            raise RunRefused(f"no such competition: {comp_id}")
+            raise RunRefused(f"no such competition: {comp_id}" + (
+                f" — the definitions checkout did not refresh: {stale}" if stale else ""))
         # A deploy/plan seeds a NEW workspace under its own run dir; letting comp_dir point
         # it at an existing range made the deploy write into that range (and mint its portal
         # token for the wrong path). comp_dir belongs to actions on an existing range.
