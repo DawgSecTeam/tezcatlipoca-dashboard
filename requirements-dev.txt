@@ -1,0 +1,6 @@
+# Test-only dependencies. The suite MUST run under the service interpreter
+# (.venv/bin/python): the runner refuses a submit when the interpreter cannot import the
+# engine driver deps, so a bare `python3 -m pytest` fails 28 tests with the same confusing
+# RunRefused instead of the real cause. See the README's "Testing" section.
+pytest>=8
+httpx>=0.27

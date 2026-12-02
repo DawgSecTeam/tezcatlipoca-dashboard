@@ -653,3 +653,38 @@ def test_status_for_range_reads_the_document(tmp_path, monkeypatch):
     assert view["state"] == "ended" and not view["reachable"]
     assert view["hold_start"] and view["seeded"] and view["ended"]
     assert view["creds"]["admin"] == {"user": "admin", "password": "a"}
+
+
+# ---- the 2026-12 review's lifecycle races ----
+
+def test_a_scrim_is_refused_while_a_redeploy_rewrites_the_range(tmp_path, monkeypatch):
+    """The engine's lock is scrim-vs-scrim only: run-7964db46 redeployed to rc=0 while the
+    lock holder was mid-scrim on the same workspace. The queue knows the holder, so refuse."""
+    mgr, store = _manager(tmp_path, monkeypatch)
+    ws = str((tmp_path / "data" / "runs" / "run-deploy" / "comp").resolve())
+    _add_range_run(store, tmp_path, "run-redeploy", "redeploy", {"comp_dir": ws})
+    with pytest.raises(RunRefused, match="moving under it"):
+        mgr.submit("comp-a", "scrim", "main", {"skip_deploy": True})
+
+
+def test_a_redeploy_is_refused_while_a_scrim_measures_the_range(tmp_path, monkeypatch):
+    mgr, store = _manager(tmp_path, monkeypatch)
+    ws = str((tmp_path / "data" / "runs" / "run-deploy" / "comp").resolve())
+    _add_range_run(store, tmp_path, "run-scrim", "scrim", {"comp_dir": ws})
+    with pytest.raises(RunRefused, match="scrim is measuring"):
+        mgr.submit("comp-a", "redeploy", "main", {})
+    with pytest.raises(RunRefused, match="scrim is measuring"):
+        mgr.submit("comp-a", "verify", "main", {})
+
+
+def test_start_refuses_a_clock_that_already_started(tmp_path, monkeypatch):
+    """Four starts in 54 minutes moved T0 three times (2026-11-13)."""
+    mgr, store = _manager(tmp_path, monkeypatch)
+    ws = tmp_path / "data" / "runs" / "run-deploy" / "comp"
+    doc = json.loads((ws / "estate-state.json").read_text())
+    doc["run"] = {"last_phase": 8, "started": True, "hold_start": True}
+    (ws / "estate-state.json").write_text(json.dumps(doc))
+    with pytest.raises(RunRefused, match="clock already started"):
+        mgr.submit("comp-a", "start", "main", {})
+    explicit = mgr.submit("comp-a", "start", "main", {"force_start": True})
+    assert explicit["action"] == "start"

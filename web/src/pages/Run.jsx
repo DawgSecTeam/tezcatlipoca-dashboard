@@ -420,6 +420,18 @@ export default function Run() {
           </Link>
           <span className="chip shrink-0 bg-sunken px-2.5 py-1 font-mono text-muted">{ACTION_LABEL[run.action] || run.action}</span>
           <StatePill state={run.state} />
+          {/* The verdict is the rehearsal's outcome; the process exit code is not. A scrim
+              that scored 0 used to read `succeeded` here and nowhere else on the page. */}
+          {run.verdict && (
+            <span
+              className={`chip shrink-0 px-2.5 py-1 ${run.verdict === 'GREEN'
+                ? 'bg-accent-soft text-accent'
+                : run.verdict === 'NOT READY' ? 'bg-sunken text-muted' : 'bg-danger-soft text-danger'}`}
+              title={`Scrim verdict ${run.verdict} — score ${run.score ?? 'n/a'}, set ${run.evidence_key || 'unknown'}`}
+            >
+              {run.verdict}{run.score != null ? ` · ${run.score}` : ''}
+            </span>
+          )}
           {/* Only offer the range when this run actually has one: a plan/verify workspace is not a
               range, and "Open range" on a dry run led to a page describing VMs that never existed
               (2026-11-06 audit). */}

@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS runs (
     state TEXT NOT NULL, stage TEXT NOT NULL DEFAULT '',
     run_dir TEXT, log_path TEXT, pid INTEGER,
     returncode INTEGER, error TEXT,
+    -- The scrim's own verdict, recorded when the run finishes. Without these the board
+    -- calls a 0-interaction rehearsal `succeeded rc=0` (the estate's most repeated finding):
+    -- the verdict existed only inside comp/.automated-tests/<key>/test.json.
+    verdict TEXT, score INTEGER, gates TEXT, evidence_key TEXT, engine_run_id TEXT,
     created_at REAL NOT NULL, started_at REAL, ended_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -58,7 +62,15 @@ class Store:
             self._db.executescript(_SCHEMA)
             # A data dir created before `engine_head` exists: CREATE TABLE IF NOT EXISTS leaves
             # the old table untouched, and every run record must be able to state what ran.
-            if "engine_head" not in {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}:
+            columns = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
+            for column, kind in (("verdict", "TEXT"), ("score", "INTEGER"),
+                                 ("gates", "TEXT"), ("evidence_key", "TEXT"),
+                                 ("engine_run_id", "TEXT")):
+                if column not in columns:
+                    # Additive only: an old data dir keeps every row, and a run recorded
+                    # before this migration simply has a null verdict.
+                    self._db.execute(f"ALTER TABLE runs ADD COLUMN {column} {kind}")
+            if "engine_head" not in columns:
                 self._db.execute("ALTER TABLE runs ADD COLUMN engine_head TEXT")
             self._db.commit()
 
@@ -84,7 +96,7 @@ class Store:
 
     def update_run(self, run_id, **fields):
         allowed = {"state", "stage", "pid", "returncode", "error", "started_at", "ended_at",
-                   "engine_head"}
+                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id"}
         sets = ", ".join(f"{k} = ?" for k in fields if k in allowed)
         vals = [v for k, v in fields.items() if k in allowed]
         with self._lock:
@@ -100,7 +112,7 @@ class Store:
         and the caller must not announce a transition.
         """
         allowed = {"state", "stage", "pid", "returncode", "error", "started_at", "ended_at",
-                   "engine_head"}
+                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id"}
         sets = ", ".join(f"{k} = ?" for k in fields if k in allowed)
         vals = [v for k, v in fields.items() if k in allowed]
         expected = tuple(expected)

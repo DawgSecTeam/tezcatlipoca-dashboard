@@ -17,6 +17,24 @@ const terminal = (s) => s === 'succeeded' || s === 'failed' || s === 'cancelled'
 // A row: state pill, identity (comp, run id), the prettified stage, timing — and, for a
 // terminal failure, the stored error spelled out underneath, so eight identical-looking
 // "failed · rc 1" rows stop hiding eight different causes.
+const VERDICT_CLASS = {
+  GREEN: 'bg-accent-soft text-accent',
+  'NOT READY': 'bg-sunken text-muted',
+}
+
+export function VerdictCell({ r }) {
+  if (!r.verdict) return <td className="px-4 py-2.5 text-xs text-faint">—</td>
+  const cls = VERDICT_CLASS[r.verdict] || 'bg-danger-soft text-danger'
+  return (
+    <td className="px-4 py-2.5">
+      <span className={`chip px-2 py-0.5 text-[10px] font-semibold ${cls}`}
+        title={`Scrim verdict ${r.verdict}${r.score != null ? ` — score ${r.score}` : ''}${r.evidence_key ? ` (set ${r.evidence_key})` : ''}`}>
+        {r.verdict}{r.score != null ? ` · ${r.score}` : ''}
+      </span>
+    </td>
+  )
+}
+
 function Row({ r, selected, onPick }) {
   const err = terminal(r.state) && r.error ? String(r.error) : ''
   return (
@@ -34,10 +52,11 @@ function Row({ r, selected, onPick }) {
         <td className="px-4 py-2.5 text-xs text-muted">{agoMs(r.started_at || r.created_at) || '—'}</td>
         <td className="px-4 py-2.5 text-xs tabular-nums text-muted">{fmtSpan(r.started_at || r.created_at, r.ended_at)}</td>
         <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-muted">{r.returncode ?? '—'}</td>
+        <VerdictCell r={r} />
       </tr>
       {err && (
         <tr className="cursor-pointer hover:bg-sunken" onClick={() => onPick(r.id)}>
-          <td colSpan={8} className="pb-2.5 pl-14 pr-4">
+          <td colSpan={9} className="pb-2.5 pl-14 pr-4">
             <span className="flex items-start gap-2 text-xs text-danger" title={err}>
               <Icon name="warn" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span className="line-clamp-2">{err}</span>
@@ -89,6 +108,7 @@ function GroupRow({ g, selected, onPick }) {
         <td className="px-4 py-2.5 text-xs text-muted">{agoMs(g.runs[n - 1].started_at || g.runs[n - 1].created_at) || '—'}</td>
         <td className="px-4 py-2.5 text-xs tabular-nums text-muted">{fmtSpan(g.runs[n - 1].started_at || g.runs[n - 1].created_at, g.runs[n - 1].ended_at)}</td>
         <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-muted">{r.returncode ?? '—'}</td>
+        <VerdictCell r={r} />
       </tr>
       {open && g.runs.map((x) => <Row key={x.id} r={x} selected={selected === x.id} onPick={onPick} />)}
     </>
@@ -283,6 +303,7 @@ export default function Runs() {
                 <th className="px-4 py-2">Started</th>
                 <th className="px-4 py-2">Duration</th>
                 <th className="px-4 py-2">rc</th>
+                <th className="px-4 py-2">Verdict</th>
               </tr>
             </thead>
             <tbody className="divide-y-2 divide-line">

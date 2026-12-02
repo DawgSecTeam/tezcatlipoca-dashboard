@@ -201,14 +201,25 @@ def test_the_retired_auto_reclaim_param_is_accepted_and_ignored(tmp_path):
     assert len(mgr.submitted) == 1
 
 
-def test_a_cancelled_deploy_never_auto_reclaims(tmp_path):
-    """Cancel is the operator's hand on the wheel: they may still want to
-    inspect the half. Even the old opt-in param cannot force a reclaim on
-    a cancelled deploy."""
+def test_a_cancelled_deploy_reclaims_unless_it_asked_to_keep_the_range(tmp_path):
+    """Cancelled builds must not be left blocking the node.
+
+    The 2026-11-08 directive read a cancel as "the operator's hand on the wheel" and never
+    reclaimed. The 2026-12 review found the cost: run-1062d3da was cancelled at phase 7 and
+    left 9 team VMIDs, the scoring vmid and two bridges held for two hours, refusing the next
+    deploy on a collision an operator then cleared by hand. A cancel now reclaims like a
+    failure — the one opt-out is an explicit `keep_range`, so "I want the half" stays
+    expressible.
+    """
     run = _deploy_run(tmp_path, {"auto_reclaim": True})
     mgr = _Manager(_Store(run))
     mgr._finish(run["id"], -15, cancelling=True)
-    assert mgr.submitted == []
+    assert len(mgr.submitted) == 1, "a cancelled range left behind blocks the node"
+
+    kept = _deploy_run(tmp_path / "kept", {"keep_range": True})
+    mgr = _Manager(_Store(kept))
+    mgr._finish(kept["id"], -15, cancelling=True)
+    assert mgr.submitted == [], "keep_range must still mean keep the half-built range"
 
 
 def test_a_phase_one_crash_with_nothing_recorded_skips_the_destroy(tmp_path):

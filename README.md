@@ -102,13 +102,23 @@ goldens for its next run. The board carries them as `kept_templates` /
 
 ### Retention
 
-`python3 -m dashboard.retention <run-id>` is the sanctioned way to reclaim a run dir:
-it refuses unless that run's range is already retired (the same gate
-`POST /api/ranges/retire` records), then MOVES `<data>/runs/<run-id>` to
-`<data>/retired-runs/<YYYY-MM-DD>/<run-id>` — `comp/` and its evidence tree included — and
-never deletes a workspace. A non-retired range whose workspace is gone is reported as
+Two sanctioned operations, neither of which ever deletes a workspace.
+
+`python3 -m dashboard.retention <run-id>` reclaims ONE run dir: it refuses unless that run's
+range is already retired (the same gate `POST /api/ranges/retire` records), then MOVES
+`<data>/runs/<run-id>` to `<data>/retired-runs/<YYYY-MM-DD>/<run-id>` — `comp/` and its
+evidence tree included. A non-retired range whose workspace is gone is reported as
 `workspace_missing` by `GET /api/ranges` and the inventory, so the board cannot silently
 lose it.
+
+`python3 -m dashboard.retention --relocate [--archive DIR] [--apply]` reclaims a whole data
+dir: it MOVES every run dir whose range is **not** live/building into
+`DIR/<run-creation-date>/<run-id>/` (default `~/tez-run-archive`), then rewrites the paths the
+service stores — `run_dir`, `log_path`, `params.comp_dir`/`_destroy_comp_dir`,
+`range_retires.range_key`, `range_tokens.range_key` — so the board, run logs, artifacts and
+diagnosis keep resolving. It refuses while any run is in flight, writes `MANIFEST.json`, is
+idempotent, and dry-runs unless `--apply`. The 2026-12-01 archive (246 run dirs, 27 GB) was
+this operation; the live range's workspace stayed put.
 
 ## Logging
 
@@ -284,3 +294,16 @@ cp .env.example .env   # fill in tokens, repo paths, engine settings
 
 `web/` is the React frontend (`cd web && npm install && npm run build`); the service
 serves `web/dist`. Deployment on the ops host is a systemd unit — see `deploy/`.
+
+### Testing
+
+The suite must run under the service interpreter: `RunManager.submit` refuses when that
+interpreter cannot import the engine driver deps, so a bare `python3 -m pytest tests` fails
+21 lifecycle tests with that refusal rather than the real cause (`tests/conftest.py` now
+stops the run with one message instead). Engine suites are green under the same interpreter.
+
+```bash
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+.venv/bin/python -m pytest tests -q                 # dashboard
+cd ../tezcatlipoca && python3 -m pytest tests -q    # engine, if working there
+```

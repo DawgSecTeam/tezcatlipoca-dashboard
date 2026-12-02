@@ -1,7 +1,40 @@
-"""Service configuration from the environment (.env loaded by service.py)."""
+"""Service configuration from the environment (.env loaded by service.py).
 
+CLIs that run outside the service (`python3 -m dashboard.retention`, `dashboard.reclaim`)
+must call `load_env()` first, or they read `<repo>/data` instead of the service's data dir —
+which is how a bulk move can conclude "nothing to do" while 246 run dirs sit elsewhere.
+"""
+
+import contextlib
 import os
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_env():
+    """Load `<repo>/.env` into this process without overriding an already-set variable."""
+    from dotenv import load_dotenv
+    env = REPO_ROOT / ".env"
+    if env.exists():
+        load_dotenv(env, override=False)
+    return REPO_ROOT
+
+
+@contextlib.contextmanager
+def env_scope():
+    """`load_env()` for a CLI: the process env is restored on exit.
+
+    A CLI run inside a test process must not leak `.env` values (a real
+    `TEZ_DASHBOARD_TOKENS` left in `os.environ` makes every later app fixture answer 401).
+    """
+    saved = dict(os.environ)
+    load_env()
+    try:
+        yield REPO_ROOT
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 def data_dir():

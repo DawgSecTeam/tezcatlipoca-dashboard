@@ -554,6 +554,34 @@ def _run_findings(run, events, tail, cause, stage, now):
                 run_id=run.get("id"), evidence=ev)]
         return []
 
+    verdict = run.get("verdict")
+    if state == "succeeded" and verdict and verdict != "GREEN":
+        # The 2026-12 review's most repeated finding: a scrim that scored 0 was stored as
+        # `succeeded rc=0`, so the board and every poller saw success. Now the verdict is on
+        # the record, and it outranks the exit code.
+        findings.append(_finding(
+            "verdict_not_green",
+            "error" if verdict in ("FAILED RUN", "NO INTERACTION") else "warning",
+            f"The run exited cleanly but its rehearsal scored {verdict}",
+            f"The driver did its job; the scrim's own verdict is {verdict} "
+            f"(score {run.get('score')}, set {run.get('evidence_key')}). A clean exit code is "
+            f"not a passing rehearsal.",
+            "Read the failing gates in INTERACTION.md; a non-GREEN verdict names which side "
+            "did not engage, and the calibration block says whether the window could have "
+            "afforded the gates at all.",
+            run_id=run.get("id"), evidence=ev))
+
+    if state == "cancelled" and run.get("action") == "deploy":
+        findings.append(_finding(
+            "cancelled_may_have_left_vms", "warning",
+            "The deploy was cancelled while it held the workspace",
+            "A cancel used to leave every VM it had built in place (run-1062d3da held 9 "
+            "team VMIDs and two bridges for two hours, refusing the next deploy). The queue "
+            "now reclaims a cancelled deploy it owns unless `keep_range` was set.",
+            "Check the range board: a `live` range here should only exist if keep_range was "
+            "explicit. Otherwise destroy it before the next attempt.",
+            run_id=run.get("id"), evidence=ev))
+
     return findings
 
 

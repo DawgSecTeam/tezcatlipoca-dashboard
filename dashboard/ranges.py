@@ -251,7 +251,8 @@ def build_ranges(store):
 
 
 _RUN_FIELDS = ("id", "action", "state", "stage", "returncode", "created_at", "started_at",
-               "ended_at", "engine_head")
+               "ended_at", "engine_head", "verdict", "score", "evidence_key",
+               "engine_run_id")
 _PARAM_FIELDS = ("teams", "team", "boxes", "mode", "comp_dir", "_destroy_comp_dir", "nodes",
                  "engine_node", "team_node", "engine_mgmt_ip", "team_identifiers",
                  "scoring_vmid", "start_after_deploy", "auto_reclaim", "platform")
