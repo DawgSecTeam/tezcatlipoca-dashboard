@@ -72,7 +72,7 @@ function ActiveOperation({ run, range, refresh }) {
         : [...old, event].sort((a, b) => (a.seq || 0) - (b.seq || 0))))
     }
   })
-  return <Card className="border-t-[3px] border-t-accent p-5">
+  return <Card className="p-5">
     <div className="mb-3.5 flex flex-wrap items-center gap-2.5">
       <h2 className="text-base font-semibold">{ACTION_LABEL[run.action] || run.action} in progress</h2>
       <StatePill state={run.state} />
@@ -343,51 +343,54 @@ export default function Range() {
   if (!validSection) return <Navigate to={`/ranges/${rangeId}`} replace />
   return <main className="range-container">
     <TopNav />
-    <header className="mb-5">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-        <Link to="/" className="inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent"><Icon name="back" className="h-3 w-3" />Active ranges</Link>
-        {range.comp_defined !== false && <Link to={`/c/${range.comp_id}`} className="text-xs text-muted hover:text-accent">Edit competition definition ↗</Link>}
-      </div>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="display break-words text-3xl sm:text-4xl">{rangeTitle(range)}</h1>
-            <span className={`chip px-2.5 py-1 ${range.state === 'retired' ? RANGE_CLS.retired
-              : ['failed', 'teardown_failed'].includes(range.state) ? RANGE_CLS[range.state]
-                : range.deploy_failed ? RANGE_CLS.failed
-                  : RANGE_CLS[range.state] || 'bg-sunken text-muted'}`}>
-              {range.state === 'retired' ? RANGE_LABEL.retired
-                : ['failed', 'teardown_failed'].includes(range.state) ? RANGE_LABEL[range.state]
-                  : range.deploy_failed ? 'Deploy failed'
-                    : RANGE_LABEL[range.state] || range.state}
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs">
-            <span className="font-mono text-faint">{shortRangeId(range)}</span>
-            {range.name && range.comp_id !== range.name && <span className="font-mono text-faint">{range.comp_id}</span>}
-            {summary.engine_ip && <span className="font-mono text-muted" title="Recorded engine address">{summary.engine_ip}</span>}
-            <span className="chip border border-line bg-sunken text-[10px] uppercase tracking-wider text-faint">{summary.platform === 'gcp' ? 'GCP' : 'Proxmox'}</span>
-            {activeRun && <Link to={`/ranges/${range.id}/activity?operation=${activeRun.id}`} className="font-semibold text-accent hover:underline">{ACTION_LABEL[activeRun.action] || activeRun.action} · {activeRun.state}{activeRun.stage ? ` · ${activeRun.stage}` : ''}</Link>}
+    <header className="mb-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link to="/" aria-label="Back to active ranges" title="Active ranges"
+            className="btn btn-ghost h-8 w-8 shrink-0 !p-0 text-muted hover:text-accent">
+            <Icon name="back" className="h-4 w-4" />
+          </Link>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="display truncate text-2xl sm:text-3xl">{rangeTitle(range)}</h1>
+              <span className={`chip px-2.5 py-0.5 ${range.state === 'retired' ? RANGE_CLS.retired
+                : ['failed', 'teardown_failed'].includes(range.state) ? RANGE_CLS[range.state]
+                  : range.deploy_failed ? RANGE_CLS.failed
+                    : RANGE_CLS[range.state] || 'bg-sunken text-muted'}`}>
+                {range.state === 'retired' ? RANGE_LABEL.retired
+                  : ['failed', 'teardown_failed'].includes(range.state) ? RANGE_LABEL[range.state]
+                    : range.deploy_failed ? 'Deploy failed'
+                      : RANGE_LABEL[range.state] || range.state}
+              </span>
+              {activeRun && <Link to={`/ranges/${range.id}/activity?operation=${activeRun.id}`} className="chip bg-accent-soft text-accent hover:underline">{ACTION_LABEL[activeRun.action] || activeRun.action} · {activeRun.state}{activeRun.stage ? ` · ${activeRun.stage}` : ''}</Link>}
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-faint">
+              <span className="font-mono">{shortRangeId(range)}</span>
+              {range.name && range.comp_id !== range.name && <span className="font-mono">{range.comp_id}</span>}
+              {summary.engine_ip && <span className="font-mono text-muted" title="Recorded engine address">{summary.engine_ip}</span>}
+              <span className="uppercase tracking-wider">{summary.platform === 'gcp' ? 'GCP' : 'Proxmox'}</span>
+              {range.comp_defined !== false && <Link to={`/c/${range.comp_id}`} className="text-muted transition hover:text-accent">Edit definition ↗</Link>}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button onClick={() => submit('verify')} disabled={!usable || !deployBuilt} title={!deployBuilt ? notBuiltReason : undefined}><Icon name="check" />Verify range</Button>
-          <Button onClick={() => setReset(true)} disabled={!usable || !deployBuilt || !range.inventory?.teams?.length} title={!deployBuilt ? notBuiltReason : undefined}><Icon name="box" />Reset a box</Button>
+          <Button onClick={() => submit('verify')} disabled={!usable || !deployBuilt} title={!deployBuilt ? notBuiltReason : undefined} className="!py-1.5 text-xs"><Icon name="check" className="h-3.5 w-3.5" />Verify range</Button>
+          <Button onClick={() => setReset(true)} disabled={!usable || !deployBuilt || !range.inventory?.teams?.length} title={!deployBuilt ? notBuiltReason : undefined} className="!py-1.5 text-xs"><Icon name="box" className="h-3.5 w-3.5" />Reset a box</Button>
           {canDestroy && (holdingLeftovers
-            ? <Button variant="danger" onClick={() => submit('destroy')} disabled={pending || !!error}><Icon name="trash" />Destroy leftover VMs</Button>
+            ? <Button variant="danger" onClick={() => submit('destroy')} disabled={pending || !!error} className="!py-1.5 text-xs"><Icon name="trash" className="h-3.5 w-3.5" />Destroy leftover VMs</Button>
             : <ActionsMenu onDestroy={() => submit('destroy')} />)}
         </div>
       </div>
-      <div className="mt-4"><RangeCommandBar range={range} competition={competition} onSubmitted={onSubmitted} disabled={!usable} /></div>
+      <RangeCommandBar range={range} competition={competition} onSubmitted={onSubmitted} disabled={!usable} />
     </header>
 
     <ErrorBanner error={error} onRetry={reload} />
-    {submitted && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/25 bg-accent-soft px-4 py-2.5 text-sm">
+    {submitted && <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/25 bg-accent-soft px-4 py-2 text-sm">
       <span>Submitted <span className="font-mono text-xs">{submitted.id}</span></span>
       <Link className="font-semibold text-accent hover:underline" to={`/ranges/${range.id}/activity?operation=${submitted.id}`}>View operation</Link>
     </div>}
 
-    <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-line" aria-label="Range sections">
+    <nav className="mb-5 flex gap-1 overflow-x-auto border-b border-line" aria-label="Range sections">
       {SECTIONS.map(([path, label, icon]) => (
         <NavLink key={path} end to={`/ranges/${range.id}${path ? `/${path}` : ''}`}
           className={({ isActive }) => `relative inline-flex shrink-0 items-center gap-2 px-3.5 py-2.5 text-sm transition ${

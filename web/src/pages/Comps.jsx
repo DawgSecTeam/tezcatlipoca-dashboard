@@ -145,9 +145,8 @@ export default function Comps() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((c) => {
           const st = rangeState[c.id]
-          const stripe = st === 'teardown_failed' ? 'border-t-[3px] border-t-danger' : st === 'up' ? 'border-t-[3px] border-t-accent' : ''
           return (
-            <Link key={c.id} to={`/c/${c.id}`} className={`panel group flex flex-col p-5 transition duration-150 hover:border-accent/40 hover:shadow-md ${stripe}`}>
+            <Link key={c.id} to={`/c/${c.id}`} className="panel group flex flex-col p-5 transition duration-150 hover:border-accent/40 hover:shadow-md">
               <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">

@@ -6,8 +6,8 @@ import { Card } from './ui'
 import { Icon, agoMs, fmtDur } from './kit'
 
 const TONE = {
-  error: { chip: 'bg-danger-soft text-danger', dot: 'bg-danger', border: 'border-t-[3px] border-t-danger', label: 'Needs attention' },
-  warning: { chip: 'bg-warn-soft text-warn', dot: 'bg-warn', border: 'border-t-[3px] border-t-warn', label: 'Check' },
+  error: { chip: 'bg-danger-soft text-danger', dot: 'bg-danger', border: 'border-danger/30', label: 'Needs attention' },
+  warning: { chip: 'bg-warn-soft text-warn', dot: 'bg-warn', border: 'border-warn/30', label: 'Check' },
   info: { chip: 'bg-sunken text-muted', dot: 'bg-muted', border: '', label: 'Info' },
   ok: { chip: 'bg-accent-soft text-accent', dot: 'bg-accent', border: '', label: 'Healthy' },
 }

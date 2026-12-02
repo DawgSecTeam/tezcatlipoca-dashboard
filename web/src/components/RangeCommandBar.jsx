@@ -113,11 +113,10 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
   }
 
   return (
-    <Card className="grid gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-      {/* Scoring: the engine's live answer, and the controls that change it. */}
-      <section className="min-w-0 p-4" aria-label="Scoring">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="label !mb-0">Scoring</span>
+    <Card className="grid gap-0 overflow-hidden lg:grid-cols-[auto_minmax(0,1fr)]">
+      {/* Scoring: compact single-row status + lifecycle controls. */}
+      <section className="flex min-w-0 flex-col justify-center px-4 py-3" aria-label="Scoring">
+        <div className="flex flex-wrap items-center gap-2">
           {noEngine
             ? <span className="chip bg-sunken px-2.5 py-0.5 text-xs text-muted">No engine recorded</span>
             : view && <span className={`chip px-2.5 py-0.5 text-xs ${STATE_CLS[state] || STATE_CLS.unknown}`}>
@@ -126,47 +125,44 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
               </span>}
           {round > 0 && <span className="font-mono text-xs text-faint">round {round}</span>}
           {!noEngine && (loading || competition.error) && <Spinner />}
+          {pending && <span className="text-xs text-accent" role="status">Submitting {pending}…</span>}
+          {!noEngine && state === 'ready' && !scrimRunning && <Button variant="primary" className="!py-1 text-xs" disabled={blocked} onClick={() => submit('start')}><Icon name="play" className="h-3.5 w-3.5" />Start the competition</Button>}
+          {!noEngine && state === 'running' && <Button className="!py-1 text-xs" disabled={blocked} onClick={() => submit('freeze')}><Icon name="pause" className="h-3.5 w-3.5" />Pause scoring</Button>}
+          {!noEngine && state === 'paused' && <Button variant="primary" className="!py-1 text-xs" disabled={blocked} onClick={() => submit('resume')}><Icon name="play" className="h-3.5 w-3.5" />Resume scoring</Button>}
+          {!noEngine && (state === 'running' || state === 'paused') && <Button variant="danger" className="!py-1 text-xs" disabled={blocked} onClick={end}><Icon name="warn" className="h-3.5 w-3.5" />End</Button>}
         </div>
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {pending && <p className="text-sm text-accent" role="status">Submitting {pending}…</p>}
-          {!noEngine && state === 'ready' && !scrimRunning && <Button variant="primary" disabled={blocked} onClick={() => submit('start')}><Icon name="play" />Start the competition</Button>}
-          {!noEngine && state === 'ready' && scrimRunning && <p className="text-sm text-muted">A scrim is running this range; its harness starts the competition itself.</p>}
-          {!noEngine && state === 'running' && <Button disabled={blocked} onClick={() => submit('freeze')}><Icon name="pause" />Pause scoring</Button>}
-          {!noEngine && state === 'paused' && <Button variant="primary" disabled={blocked} onClick={() => submit('resume')}><Icon name="play" />Resume scoring</Button>}
-          {!noEngine && (state === 'running' || state === 'paused') && <Button variant="danger" disabled={blocked} onClick={end}><Icon name="warn" />End</Button>}
-          {!noEngine && state === 'ended' && <p className="text-sm text-muted">The event has ended. Its final scoreboard is recorded in the workspace evidence directory.</p>}
-          {!noEngine && state === 'unknown' && view && !view.reachable && <p className="text-sm text-muted">The engine is not answering; lifecycle actions are unavailable until it does.</p>}
-          {noEngine && <p className="text-sm text-muted">This range records no infrastructure, so there is no engine to drive.</p>}
-        </div>
+        {!noEngine && state === 'ready' && scrimRunning && <p className="mt-1.5 text-xs text-muted">A scrim is running this range; its harness starts the competition itself.</p>}
+        {!noEngine && state === 'ended' && <p className="mt-1.5 text-xs text-muted">The event has ended. Its final scoreboard is recorded in the workspace evidence directory.</p>}
+        {!noEngine && state === 'unknown' && view && !view.reachable && <p className="mt-1.5 text-xs text-muted">The engine is not answering; lifecycle actions are unavailable until it does.</p>}
+        {noEngine && <p className="mt-1.5 text-xs text-muted">This range records no infrastructure, so there is no engine to drive.</p>}
         <ErrorBanner error={submitError || competition.error} onClose={submitError ? () => setSubmitError(null) : undefined} />
-        {range.deploy_failed && !torn && <p className="mt-2 text-xs text-danger">The last deploy did not finish. Verify the range before starting the competition.</p>}
-        {torn && <p className="mt-2 text-xs text-danger">{range.deploy_failed
+        {range.deploy_failed && !torn && <p className="mt-1.5 text-xs text-danger">The last deploy did not finish. Verify the range before starting the competition.</p>}
+        {torn && <p className="mt-1.5 text-xs text-danger">{range.deploy_failed
           ? 'The last deploy did not finish, and this range still holds the VMs and bridge it created. Destroy the range to release them, then redeploy — lifecycle controls stay disabled.'
           : 'This range\'s infrastructure is incomplete — its last teardown did not finish. Retry the teardown before driving the competition.'}</p>}
-        {!torn && !noEngine && missingIdentity && <p className="mt-2 text-xs text-danger">Lifecycle actions require the range's competition identity and originating engine ref. Refresh the range details before submitting.</p>}
-        {!noEngine && view && !view.reachable && state !== 'unknown' && state !== 'ended' && <p className="mt-2 text-xs text-muted">The engine is not answering. What shows here is recorded workspace state, not a current engine observation.</p>}
+        {!torn && !noEngine && missingIdentity && <p className="mt-1.5 text-xs text-danger">Lifecycle actions require the range's competition identity and originating engine ref. Refresh the range details before submitting.</p>}
+        {!noEngine && view && !view.reachable && state !== 'unknown' && state !== 'ended' && <p className="mt-1.5 text-xs text-muted">The engine is not answering. What shows here is recorded workspace state, not a current engine observation.</p>}
       </section>
 
-      {/* Tools: the operator's way in, and the logins they need on the way. */}
-      <section className="min-w-0 border-t border-line bg-sunken/25 p-4 lg:border-l lg:border-t-0" aria-label="Tools and credentials">
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          <span className="label !mb-0 mr-1">Tools</span>
+      {/* Tools & credentials: compact strip on the right. */}
+      <section className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 border-t border-line bg-sunken/25 px-4 py-2.5 lg:border-l lg:border-t-0" aria-label="Tools and credentials">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!!links.length && links.map(([name, url]) => (
             <a key={name} href={url} target="_blank" rel="noopener noreferrer" className="btn !px-2.5 !py-1 text-xs">
               <Icon name={name === 'portal' ? 'boxes' : 'overview'} className="h-3.5 w-3.5 text-muted" />{TOOL_TEXT[name]} ↗
             </a>
           ))}
+          {!noEngine && loading && <span className="text-xs text-muted">Checking access details…</span>}
+          {!loading && view?.reachable === false && range.has_recorded_vms !== false && !!links.length && (
+            <span className="text-xs text-muted">The engine is not answering; its admin links open once it does.</span>
+          )}
+          {!loading && !links.length && <span className="text-xs text-muted">{range.has_recorded_vms === false
+            ? 'This range records no infrastructure, so there is no live engine to open.'
+            : view && view.reachable === false
+              ? 'The engine is not answering; its admin links open once it does.'
+              : 'No engine addresses are recorded.'}</span>}
         </div>
-        {!noEngine && loading && <p className="text-sm text-muted">Checking access details…</p>}
-        {!loading && view?.reachable === false && range.has_recorded_vms !== false && !!links.length && (
-          <p className="mb-2 text-xs text-muted">The engine is not answering; its admin links open once it does.</p>
-        )}
-        {!loading && !links.length && <p className="text-xs text-muted">{range.has_recorded_vms === false
-          ? 'This range records no infrastructure, so there is no live engine to open.'
-          : view && view.reachable === false
-            ? 'The engine is not answering; its admin links open once it does.'
-            : 'No engine addresses are recorded.'}</p>}
-        {!!creds.length && <div className="flex flex-wrap gap-2">{creds.map(([label, cred]) => <Cred key={`${label}-${cred.password}`} label={label} {...cred} />)}</div>}
+        {!!creds.length && <div className="flex flex-wrap items-center gap-1.5">{creds.map(([label, cred]) => <Cred key={`${label}-${cred.password}`} label={label} {...cred} />)}</div>}
       </section>
     </Card>
   )

@@ -13,7 +13,7 @@ const tab = ({ isActive }) =>
 // so operational content sits immediately above the fold.
 export default function TopNav({ actions }) {
   return (
-    <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
       <div className="flex items-center gap-4">
         <NavLink to="/" className="flex items-center gap-2 text-fg transition hover:opacity-85">
           <Logo className="h-6 w-6" />

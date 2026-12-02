@@ -8,12 +8,6 @@ import { ACTION_LABEL, NewRunModal, stageProgress } from '../components/runui'
 import { filterCounts, filterRanges, heroStatus, rangeIssues, rangeTitle, reconcileBoard, scoringChip, shortRangeId } from '../rangeView'
 
 const DOT = { danger: 'bg-danger', active: 'animate-pulse bg-accent', ok: 'bg-accent', muted: 'bg-faint/50' }
-const TOP_STRIPE = {
-  danger: 'border-t-[3px] border-t-danger',
-  active: 'border-t-[3px] border-t-accent',
-  ok: 'border-t-[3px] border-t-accent/70',
-  muted: 'border-t-[3px] border-t-line',
-}
 const HERO_TEXT = { danger: 'text-danger', active: 'text-fg', ok: 'text-fg', muted: 'text-muted' }
 
 // The live-operation progress bar: filled to the known stage, or an open-ended sweep
@@ -52,13 +46,23 @@ const issueTo = (range, issue) => issue.run_id
 function RangeCard({ range }) {
   const hero = heroStatus(range)
   const run = hero.run
-  // The hero already names the problem or operation it came from; badge the rest.
+  // The hero already names the problem or operation it came from; list the rest cleanly.
   const issues = rangeIssues(range).filter((issue) => issue.message !== hero.issue?.message)
-  const scoring = hero.kind === 'operation' ? scoringChip(range) : null
+  // Always surface live scoring status when it isn't already the hero (e.g. a failed verify
+  // shouldn't hide that scoring is still running at round 5438).
+  const scoring = hero.kind !== 'scoring' ? scoringChip(range) : null
   const others = (range.active_runs || []).slice(1)
   const base = `/ranges/${range.id}`
+  const isError = hero.tone === 'danger'
+  const teams = range.counts?.teams
+  const boxes = range.counts?.boxes
+  const unreachableHint = hero.label === 'Engine unreachable'
+    ? (range.engine_ip ? `Engine at ${range.engine_ip} is not answering` : 'No engine address recorded')
+    : null
+  const ctaLabel = hero.issue?.run_id ? 'View log →' : hero.kind === 'attention' ? 'Review →' : 'Inspect →'
+
   return (
-    <article className={`panel flex min-w-0 flex-col gap-3.5 p-5 transition duration-150 hover:shadow-md ${TOP_STRIPE[hero.tone] || TOP_STRIPE.muted}`}>
+    <article className="panel flex min-w-0 flex-col gap-3.5 p-5 transition duration-150 hover:border-faint/50 hover:shadow-md">
       <header className="min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -69,12 +73,9 @@ function RangeCard({ range }) {
             {range.platform === 'gcp' ? 'GCP' : 'Proxmox'}
           </span>
         </div>
-        {/* Every range of one competition is deployed from the same Compfile, so its
-            name alone cannot tell two concurrent ranges apart: the deploy run and the
-            engine address are the range's own identity. */}
         <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-faint">
           <span className="font-mono">{shortRangeId(range)}</span>
-          {range.engine_ip && <span className="font-mono">{range.engine_ip}</span>}
+          {range.engine_ip && <span className="font-mono text-muted">{range.engine_ip}</span>}
           <span>{!range.deployed_at ? 'deploy time not recorded'
             : range.state === 'building' ? `deploy started ${agoMs(range.deployed_at)}`
               : range.deploy_failed ? `last deploy failed ${agoMs(range.deployed_at)}`
@@ -82,9 +83,8 @@ function RangeCard({ range }) {
         </p>
       </header>
 
-      {/* The hero: what this range is right now. An in-flight operation earns the
-          whole block and its live progress; everything else is one clear line. */}
-      <div className="min-w-0">
+      {/* The hero: live operation progress, structured error with context, or clean status. */}
+      <div className="min-w-0 space-y-2">
         {hero.kind === 'operation'
           ? <Link to={hero.to} className="block rounded-xl border border-line bg-sunken/60 p-3 transition hover:border-accent/40">
               <p className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold">
@@ -94,48 +94,75 @@ function RangeCard({ range }) {
               </p>
               <Progress run={run} />
             </Link>
-          : <div className={`rounded-xl border px-3 py-2.5 ${hero.tone === 'danger' ? 'border-danger/25 bg-danger-soft/60' : 'border-line bg-sunken/40'}`}>
-              <Link to={hero.to} className={`flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-semibold hover:underline ${HERO_TEXT[hero.tone]}`}>
-                {hero.label}
-                {hero.detail && <span className="text-xs font-normal text-faint">{hero.detail}</span>}
-              </Link>
+          : <div className={`rounded-xl border px-3.5 py-3 ${isError ? 'border-danger/30 bg-danger-soft/55' : 'border-line bg-sunken/40'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <Link to={hero.to} className={`flex min-w-0 items-center gap-2 text-sm font-semibold hover:underline ${HERO_TEXT[hero.tone]}`}>
+                  {isError && <Icon name="warn" className="h-4 w-4 shrink-0" />}
+                  <span className="truncate">{hero.label}</span>
+                </Link>
+                {isError && (
+                  <Link to={hero.to} className="shrink-0 text-[11px] font-medium text-danger/90 hover:text-danger hover:underline">
+                    {ctaLabel}
+                  </Link>
+                )}
+              </div>
+              {hero.detail && <p className="mt-1 text-xs text-muted">{hero.detail}</p>}
               {hero.kind === 'danger' && hero.issue?.message && (
-                <p className="mt-1 break-words text-xs leading-relaxed text-danger">{hero.issue.message}</p>
+                <p className="mt-1.5 break-words font-mono text-xs leading-relaxed text-danger/90">{hero.issue.message}</p>
+              )}
+              {unreachableHint && (
+                <p className="mt-1 text-xs text-muted">{unreachableHint}</p>
               )}
             </div>}
+
         {scoring && (
-          <p className={`mt-2 flex items-center gap-1.5 text-xs font-medium ${scoring.tone === 'danger' ? 'text-danger' : 'text-muted'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${DOT[scoring.tone]}`} />{scoring.label}
-          </p>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-line bg-sunken/30 px-3 py-1.5 text-xs">
+            <span className={`flex items-center gap-1.5 font-medium ${scoring.tone === 'danger' ? 'text-danger' : 'text-fg'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${DOT[scoring.tone]}`} />
+              {scoring.label}
+            </span>
+            {range.latest_run && (
+              <span className="truncate font-mono text-[11px] text-faint" title={`Latest: ${range.latest_run.action} (${range.latest_run.state})`}>
+                last: {ACTION_LABEL[range.latest_run.action] || range.latest_run.action} {range.latest_run.state}
+              </span>
+            )}
+          </div>
         )}
+
         {others.map((other) => (
-          <p key={other.id} className="mt-1.5 text-xs text-muted">Also: {ACTION_LABEL[other.action] || other.action} · {other.state}</p>
+          <p key={other.id} className="text-xs text-muted">Also: {ACTION_LABEL[other.action] || other.action} · {other.state}</p>
         ))}
+
+        {!!issues.length && (
+          <ul className="space-y-1.5" aria-label="Needs attention">
+            {issues.map((issue, index) => (
+              <li key={`${issue.kind}-${index}`}>
+                <Link to={issueTo(range, issue)} title={issue.message}
+                  className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs transition hover:opacity-90 ${
+                    issue.kind === 'requests'
+                      ? 'border-warn/30 bg-warn-soft/50 text-warn'
+                      : 'border-danger/25 bg-danger-soft/40 text-danger'
+                  }`}>
+                  <Icon name="warn" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 break-words leading-snug">{issue.message}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
-      {!!issues.length && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Needs attention">
-          {issues.map((issue, index) => (
-            <li key={`${issue.kind}-${index}`}>
-              <Link to={issueTo(range, issue)} className={`chip px-2.5 py-1 hover:underline ${issue.kind === 'requests' ? 'bg-warn-soft text-warn' : 'bg-danger-soft text-danger'}`} title={issue.message}>
-                <Icon name="warn" className="mr-1 h-3 w-3 shrink-0" />{issue.message}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="mt-auto space-y-3 border-t border-line pt-3">
+      <div className="mt-auto space-y-2.5 border-t border-line pt-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          <span><b className="tabular-nums text-fg">{range.counts?.teams ?? '—'}</b> teams</span>
-          <span><b className="tabular-nums text-fg">{range.counts?.boxes ?? '—'}</b> boxes</span>
+          <span><b className="tabular-nums text-fg">{teams ?? '—'}</b> {teams === 1 ? 'team' : 'teams'}</span>
+          <span><b className="tabular-nums text-fg">{boxes ?? '—'}</b> {boxes === 1 ? 'box' : 'boxes'}</span>
           {!!range.nodes?.length && (
             <span className="ml-auto truncate font-mono text-[11px] text-faint" title={`${range.platform === 'gcp' ? 'Zone' : 'Node'}: ${range.nodes.join(', ')}`}>
               {range.nodes.join(', ')}
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <Link to={`${base}/teams`} className="btn btn-ghost !px-2.5 !py-1.5 text-xs text-muted">Teams</Link>
           <Link to={`${base}/activity`} className="btn btn-ghost !px-2.5 !py-1.5 text-xs text-muted">Activity</Link>
           <Link to={base} className="btn btn-primary ml-auto !py-1.5 text-xs">
