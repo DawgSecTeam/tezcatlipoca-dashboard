@@ -10,7 +10,7 @@ vi.mock('../api', () => ({ api: { submitRun: vi.fn(), run: vi.fn(), runEvents: v
 vi.mock('../useRangeData', () => ({ useRangeData: vi.fn(), useCompetitionData: vi.fn(), useRangeDiagnosis: vi.fn() }))
 vi.mock('../components/RunTeams', () => ({ default: () => <div>Team inventory</div>, ResetRequests: () => <section><h3>Reset requests</h3></section> }))
 vi.mock('../components/RunInfra', () => ({ default: () => <div>Technical inventory</div> }))
-vi.mock('../components/runui', () => ({ ACTION_LABEL: {}, ResetBoxModal: () => null, StageStrip: () => null, StatePill: ({ state }) => <span>{state}</span>, useRunActions: () => ({}), useRunEvents: () => ({ live: false }), useRunLog: () => ({}), LogTail: () => null }))
+vi.mock('../components/runui', () => ({ ACTION_LABEL: {}, ResetBoxModal: () => null, StageRail: () => null, StageStrip: () => null, StatePill: ({ state }) => <span>{state}</span>, stagesFor: (a) => (a === 'deploy' ? ['a', 'b'] : ['a']), useRunActions: () => ({}), useRunEvents: () => ({ live: false }), useRunLog: () => ({}), LogTail: () => null }))
 vi.mock('./Run', () => ({ default: () => null, Evidence: () => <div>Range evidence</div>, Output: () => <div>Raw output viewer</div>, Timeline: () => null }))
 
 const fixture = {

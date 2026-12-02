@@ -293,6 +293,144 @@ export function StageStrip({ action, stage, state, endedAt, stageEvents = [] }) 
   )
 }
 
+// Vertical stage stepper + folded lifecycle milestones + compact run metadata for the
+// Range Activity left rail. Replaces the duplicated horizontal StageStrip + Event timeline.
+export function StageRail({ run, events = [], phaseLines = {}, onJumpPhase }) {
+  useTick(run?.state === 'running' || run?.state === 'queued' ? 1000 : 60000)
+  const stageEvents = events.filter((e) => e.kind === 'stage')
+  const { stages, total, idx } = currentStep(run?.action, run?.stage, run?.state, stageEvents)
+  const multi = stages.length > 1
+  const durs = stageDurations(stageEvents, run?.ended_at)
+  const succeeded = run?.state === 'succeeded'
+  const failed = run?.state === 'failed' || run?.state === 'cancelled'
+  const failIdx = failed && total ? Math.min(idx + 1, total - 1) : -1
+  const startTs = run?.started_at || run?.created_at
+  const stepState = (i) => {
+    if (failed) return i === failIdx ? 'fail' : i <= idx ? 'done' : 'todo'
+    if (succeeded) return 'done'
+    return i === idx ? 'cur' : idx >= 0 && i < idx ? 'done' : 'todo'
+  }
+  const dur = (i, s) => durs[i] ?? durs[norm(s)]
+  const fmtOffset = (ts) => {
+    const a = toMs(startTs), b = toMs(ts)
+    return a && b && b >= a ? `+${fmtDur((b - a) / 1000)}` : ''
+  }
+  // On multi-stage ops, filter out redundant queued/running lifecycle pings and keep only
+  // notable operator/system milestones (pause, resume, cancel, auto-reclaim, orphan, etc.).
+  const milestones = events.filter((ev) => {
+    if (ev.kind === 'stage') return false
+    if (!multi) return true
+    const st = ev.data?.state || ev.state || ''
+    return !['queued', 'running', 'succeeded'].includes(st) || !!ev.stage || !!ev.data?.resumed || !!ev.data?.auto_reclaim_run
+  })
+  const milestoneLabel = (ev) => {
+    if (ev.stage) return ev.stage
+    if (ev.data?.resumed) return 'Resumed'
+    if (ev.data?.auto_reclaim_run) return `Auto-reclaim (${ev.data.auto_reclaim_run})`
+    const st = ev.data?.state || ev.state || ev.kind
+    return st ? st.charAt(0).toUpperCase() + st.slice(1).replace(/_/g, ' ') : ev.kind
+  }
+
+  return (
+    <div className="panel divide-y divide-line overflow-hidden xl:sticky xl:top-6">
+      {multi ? (
+        <div className="p-3.5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="label !mb-0">Pipeline</span>
+            <span className="font-mono text-[11px] tabular-nums text-faint">
+              {succeeded ? total : Math.max(idx + 1, 0)}/{total}
+            </span>
+          </div>
+          <ol className="space-y-1">
+            {stages.map((s, i) => {
+              const st = stepState(i)
+              const d = dur(i, s)
+              const line = phaseLines[i + 1]
+              const clickable = !!(line && onJumpPhase)
+              return (
+                <li key={s}>
+                  <button type="button" disabled={!clickable}
+                    onClick={() => clickable && onJumpPhase(line)}
+                    title={clickable ? `Jump log to ${i + 1}/${total} ${s}` : s}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-xs transition ${
+                      st === 'cur' ? 'bg-accent-soft font-semibold text-accent'
+                        : st === 'fail' ? 'bg-danger-soft font-semibold text-danger'
+                          : clickable ? 'text-fg hover:bg-sunken' : 'text-faint'
+                    } ${clickable ? 'cursor-pointer' : 'cursor-default'}`}>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${
+                      st === 'fail' ? 'bg-danger'
+                        : st === 'cur' ? 'animate-pulse bg-accent'
+                          : st === 'done' ? 'bg-accent' : 'border border-edge bg-transparent'
+                    }`} />
+                    <span className="w-3.5 shrink-0 font-mono text-[10px] tabular-nums text-faint">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{s}</span>
+                    {d != null && <span className="shrink-0 font-mono text-[10px] tabular-nums text-faint">{fmtDur(d)}</span>}
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ) : (
+        <div className="p-3.5">
+          <span className="label !mb-2.5 block">Timeline</span>
+          {milestones.length ? (
+            <ol className="relative space-y-2.5 border-l border-line pl-3.5">
+              {milestones.map((ev) => (
+                <li key={ev.seq} className="relative text-xs">
+                  <span className="absolute -left-[18px] top-1.5 h-1.5 w-1.5 rounded-full bg-accent" />
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="min-w-0 truncate font-medium text-fg">{milestoneLabel(ev)}</span>
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-faint">{fmtOffset(ev.ts)}</span>
+                  </div>
+                  {ev.ts && <div className="font-mono text-[10px] text-faint">{new Date(toMs(ev.ts)).toLocaleTimeString()}</div>}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-xs text-faint">Waiting for events…</p>
+          )}
+        </div>
+      )}
+
+      {multi && milestones.length > 0 && (
+        <div className="p-3.5">
+          <span className="label !mb-2 block">Milestones</span>
+          <ul className="space-y-1.5">
+            {milestones.map((ev) => (
+              <li key={ev.seq} className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate text-muted" title={milestoneLabel(ev)}>{milestoneLabel(ev)}</span>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums text-faint">{fmtOffset(ev.ts)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 bg-sunken/35 p-3.5 text-xs">
+        <div>
+          <dt className="label !mb-0.5">Engine ref</dt>
+          <dd className="truncate font-mono text-muted" title={run?.engine_ref}>{run?.engine_ref || '—'}</dd>
+        </div>
+        <div>
+          <dt className="label !mb-0.5">Exit code</dt>
+          <dd className="font-mono tabular-nums text-muted">{run?.returncode ?? '—'}</dd>
+        </div>
+        <div>
+          <dt className="label !mb-0.5">Duration</dt>
+          <dd className="font-mono tabular-nums text-muted">
+            {startTs ? fmtDur(((run?.ended_at ? toMs(run.ended_at) : Date.now()) - toMs(startTs)) / 1000) : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt className="label !mb-0.5">Run ID</dt>
+          <dd className="truncate font-mono text-[11px] text-faint" title={run?.id}>{run?.id || '—'}</dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
 // ── log: offset polling of /runs/{id}/log ─────────────────────────────────────────────────
 
 export function useRunLog(runId) {

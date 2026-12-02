@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import TopNav from '../components/Nav'
 import Bell from '../components/Bell'
 import { Button, Card, ErrorBanner, Spinner } from '../components/ui'
 import { EmptyState, Icon, Logo, agoMs, copyText, fmtSpan, useConfirm, useTick, useToast } from '../components/kit'
-import { ACTION_LABEL, LogTail, ResetBoxModal, StageStrip, StatePill, useRunActions, useRunEvents, useRunLog } from '../components/runui'
+import { ACTION_LABEL, LogTail, ResetBoxModal, StageRail, StageStrip, StatePill, stagesFor, useRunActions, useRunEvents, useRunLog } from '../components/runui'
+import { parseLog, phaseMarks } from '../components/logtex'
 import RangeCommandBar from '../components/RangeCommandBar'
 import Diagnosis from '../components/Diagnosis'
 import RunTeams, { ResetRequests } from '../components/RunTeams'
 import RunInfra from '../components/RunInfra'
-import Run, { Evidence, Output, Timeline } from './Run'
+import Run, { Evidence, Output } from './Run'
 import { detailSummary, rangeIssues, rangeTitle, shortRangeId } from '../rangeView'
 import { rangeActionBody } from '../rangeModel'
 import { useCompetitionData, useRangeData, useRangeDiagnosis } from '../useRangeData'
@@ -214,6 +215,7 @@ function OperationDetail({ run, range, refresh }) {
   const [events, setEvents] = useState([])
   const [eventError, setEventError] = useState(null)
   const [failure, setFailure] = useState(null)
+  const [logFocus, setLogFocus] = useState(null)
   const log = useRunLog(run.id)
   const { pause, resume, cancel, live, held, canPause } = useRunActions(run, refresh, range)
   const stream = useRunEvents(run.id, (event) => {
@@ -231,49 +233,44 @@ function OperationDetail({ run, range, refresh }) {
     if (!run.error) api.run(run.id).then((record) => { if (active) setFailure(record?.error || null) }).catch(() => {})
     return () => { active = false }
   }, [run.id, run.error])
-  return <div className="space-y-4">
-    <Card className="p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h3 className="text-lg font-semibold">{ACTION_LABEL[run.action] || run.action}</h3>
+  const phaseLines = useMemo(() => {
+    const map = {}
+    for (const m of phaseMarks(parseLog(log.text))) map[Number(m.n)] = m.line + 1
+    return map
+  }, [log.text])
+  const multiStage = stagesFor(run.action).length > 1
+
+  return (
+    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="space-y-3">
+        <StageRail run={run} events={events} phaseLines={phaseLines}
+          onJumpPhase={(line) => setLogFocus({ line, at: Date.now() })} />
+        <ErrorBanner error={eventError} />
+      </div>
+      <Card className="p-4 sm:p-5">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-line pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold">{ACTION_LABEL[run.action] || run.action}</h3>
             <StatePill state={run.state} />
+            <span className="font-mono text-xs text-faint">{run.id}</span>
+            <span className="text-xs text-faint">· {agoMs(run.started_at || run.created_at)}</span>
           </div>
-          <p className="mt-1 break-all font-mono text-xs text-faint">{run.id}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {canPause && <Button onClick={pause} className="!py-1.5 text-xs"><Icon name="pause" />Pause after stage</Button>}
+            {held && <Button variant="primary" onClick={resume} className="!py-1.5 text-xs"><Icon name="play" />Resume</Button>}
+            {live && <Button variant="danger" onClick={cancel} className="!py-1.5 text-xs">Cancel</Button>}
+            <span className="text-[11px] text-faint">{stream.live ? 'Live' : 'Polling'}</span>
+          </div>
         </div>
-        {(canPause || held || live) && <div className="flex flex-wrap gap-2">
-          {canPause && <Button onClick={pause}><Icon name="pause" />Pause deployment after stage</Button>}
-          {held && <Button variant="primary" onClick={resume}><Icon name="play" />Resume deployment</Button>}
-          {live && <Button variant="danger" onClick={cancel}>Cancel operation</Button>}
-        </div>}
-      </div>
-      <StageStrip action={run.action} stage={run.stage} state={run.state} endedAt={run.ended_at} stageEvents={events.filter((event) => event.kind === 'stage')} />
-      <dl className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-line bg-sunken/40 p-3 text-xs sm:grid-cols-4">
-        {[['Engine ref', run.engine_ref], ['Started', agoMs(run.started_at || run.created_at)], ['Duration', fmtSpan(run.started_at || run.created_at, run.ended_at)], ['Exit code', run.returncode ?? '—']].map(([label, value]) => (
-          <div key={label}><dt className="label !mb-0.5">{label}</dt><dd className="break-words font-mono text-muted">{value || '—'}</dd></div>
-        ))}
-      </dl>
-      {failure && <div className="mt-4 rounded-xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-xs leading-relaxed text-danger" role="alert"><b className="font-semibold">Failure:</b> <span className="break-words">{String(failure)}</span></div>}
-    </Card>
-    <Card className="p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Operation output</h3>
-        <span className="text-xs text-faint">{stream.live ? 'Event stream connected' : 'Recovering events by cursor'}</span>
-      </div>
-      <Output log={log} />
-    </Card>
-    <Card className="p-5">
-      <details open={events.length > 0 && events.length <= 25}>
-        <summary className="flex cursor-pointer items-center justify-between">
-          <h3 className="text-sm font-semibold">Event timeline <span className="ml-1 font-normal text-faint">{events.length}</span></h3>
-        </summary>
-        <div className="mt-4 max-h-96 overflow-auto overscroll-contain">
-          <ErrorBanner error={eventError} />
-          <Timeline events={events} start={run.started_at || run.created_at} />
-        </div>
-      </details>
-    </Card>
-  </div>
+        {failure && (
+          <div className="mb-3.5 rounded-xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-xs leading-relaxed text-danger" role="alert">
+            <b className="font-semibold">Failure:</b> <span className="break-words">{String(failure)}</span>
+          </div>
+        )}
+        <Output log={log} height="68vh" showPhases={!multiStage} focus={logFocus} />
+      </Card>
+    </div>
+  )
 }
 
 function RangeActivity({ range, refresh }) {
@@ -281,30 +278,31 @@ function RangeActivity({ range, refresh }) {
   const runs = range.runs || []
   const requested = search.get('operation')
   const selected = runs.find((run) => run.id === requested) || (!requested ? runs.find((run) => ['queued', 'running', 'pausing', 'paused'].includes(run.state)) || runs[0] : null)
-  return <div>
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[270px_minmax(0,1fr)]">
-      <Card className="max-h-[75vh] divide-y divide-line overflow-auto overscroll-contain p-1.5 xl:sticky xl:top-6" aria-label="Select operation">
-        {runs.map((run) => {
-          const active = selected?.id === run.id
-          return (
-            <button key={run.id} onClick={() => setSearch({ operation: run.id })} aria-pressed={active}
-              className={`w-full rounded-xl p-3 text-left transition ${active ? 'bg-accent-soft' : 'hover:bg-sunken/60'}`}>
-              <span className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">
-                <span className={active ? 'text-accent' : 'text-fg'}>{ACTION_LABEL[run.action] || run.action}</span>
-                <StatePill state={run.state} />
-              </span>
-              <span className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted">
-                <span>{agoMs(run.created_at)}</span>
-                <span className="font-mono text-[11px] tabular-nums text-faint">{fmtSpan(run.started_at || run.created_at, run.ended_at)}</span>
-              </span>
-              <span className="mt-1 block truncate font-mono text-[10px] text-faint" title={run.id}>{run.id}</span>
-            </button>
-          )
-        })}
-      </Card>
+  return (
+    <div className="space-y-4">
+      {runs.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="region" aria-label="Select operation">
+          {runs.map((run) => {
+            const active = selected?.id === run.id
+            const dotCls = run.state === 'failed' || run.state === 'cancelled' ? 'bg-danger'
+              : ['running', 'queued', 'pausing', 'paused'].includes(run.state) ? 'animate-pulse bg-accent'
+                : run.state === 'succeeded' ? 'bg-accent' : 'bg-faint/50'
+            return (
+              <button key={run.id} type="button" onClick={() => setSearch({ operation: run.id })} aria-pressed={active}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs transition ${
+                  active ? 'border-accent/40 bg-accent-soft font-semibold text-accent' : 'border-line bg-surface text-muted hover:bg-sunken hover:text-fg'
+                }`}>
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotCls}`} />
+                <span>{ACTION_LABEL[run.action] || run.action}</span>
+                <span className="font-mono text-[11px] text-faint">{agoMs(run.created_at)}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {selected ? <OperationDetail key={selected.id} run={selected} range={range} refresh={refresh} /> : <ErrorBanner error={new Error(requested ? 'This operation does not belong to this range.' : 'No operations recorded.')} />}
     </div>
-  </div>
+  )
 }
 
 function RangeSidebar({ range, summary, competition, activeRun, section }) {
