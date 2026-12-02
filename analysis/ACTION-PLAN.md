@@ -386,3 +386,51 @@ cross-range destroy).
 - Nothing was deleted. The empty-ish per-date folders hold every original workspace, including
   the four dirs that never had a DB row (`manual-flash`, `run-808cfc2c-run2`,
   `run-c5625d98-run5/run7`).
+
+---
+
+## 11. Implementation status (2026-12-02)
+
+Landed and pushed — dashboard `main` (two commits) and engine branch `fix/scrim-gate-truth`
+(pushed; open a PR/squash to main before a rehearsal pins it).
+
+**Works, with tests green:** dashboard `326 passed, 18 skipped` under `.venv/bin/python`;
+engine `1487 passed, 1 skipped` on `fix/scrim-gate-truth`; web `112 passed` (`npm test`).
+
+- **0.1** suite green; `tests/conftest.py` refuses a wrong interpreter with one message and
+  `requirements-dev.txt` records the test deps. The 28 "failures" were `/usr/bin/python3`
+  missing `websocket`, not code.
+- **A1** verdict columns + `dashboard/evidence.py` attribution by launching worktree;
+  `_finish` records it; `run_view`/API/MCP expose it; history backfilled (26 runs: e.g.
+  run-4b0989f2 `NO INTERACTION`, run-3abc35ab `GREEN 128`, run-c1cabbd9 `failed` + `GREEN 127`).
+  run-d64dd282 correctly gets none (its set belongs to run-55484d0c).
+- **A2** failed runs derive a redacted cause from their own log. **A3** reclaim covers
+  cancelled deploys, scrims that ran their own deploy, and orphans — ownership-gated, with
+  `keep_range` preserved. **A4** scrim↔range-writer refusal, double-start refusal (clock
+  state), **A5** resume/destroy-flag and from-phase validation, **A6** log secret scrub (test
+  proves `password policy` survives while a real password is replaced), **A7** verdict chip on
+  the run page and a Verdict column in the runs list, **A8** `verdict_not_green` and
+  `cancelled_may_have_left_vms` diagnosis rules.
+- **0.2** `dashboard.retention --relocate` (dry-run, live guard, path rewrite, manifest,
+  idempotent) with `analysis/archive.py` reduced to a wrapper; dry run today: 0 to move,
+  `run-84f36292` kept as live.
+- **B1–B3, B7** window calibration (cadence gates n/a + `window_affordable` FAIL), no-event
+  sets are FAILED RUN and unscored, `snapshot_coverage` FAIL instead of 0 restorations,
+  `verdict.json` written beside INTERACTION.md. **B4** restore-reactions count any takedown
+  within 15 min of a restore (greedy one-to-one). **B5** tactics that cannot move a pin are
+  listed as attempted, not scored. Replay (`analysis/replay_gates.py`) over the archive shows
+  the intended changes: run-c0f795c7 and run-ae9e50c8 `NO INTERACTION → FAILED RUN` (no event),
+  run-4d86028c-run5 `FAILED RUN → NOT READY` (window named), every 8-minute set carrying
+  `window_affordable`/`snapshot_coverage` reasons, and the three GREENs staying GREEN where
+  their window affords the cycles.
+
+**Deliberately not done yet (needs a rehearsal to validate):** B6's attribution *gate*
+(pins-down-without-a-takedown is reported, not gated, until event labels and pin names share a
+vocabulary); C (tlaloc clef/θ/loops/lockout/report — needs a dry-run scrim to prove), D (engine
+c3rberus/resize/fire-test/banner/teardown — needs a deploy), E (competition lint and the
+per-comp fixes), and 0.3/0.4 (node reclaim and retiring `run-84f36292`) because they destroy
+infrastructure and should be run with the operator watching.
+
+**Next step in one line:** run `0.4` (retire the dead range) and `0.3` (`reclaim.py --plan`
+then `--apply`) with the operator present, then cut a rehearsal from `fix/scrim-gate-truth`
+pinned at ≥ 90 minutes / 2 teams to validate C/D before touching E.
