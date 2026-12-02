@@ -431,6 +431,15 @@ c3rberus/resize/fire-test/banner/teardown — needs a deploy), E (competition li
 per-comp fixes), and 0.3/0.4 (node reclaim and retiring `run-84f36292`) because they destroy
 infrastructure and should be run with the operator watching.
 
-**Next step in one line:** run `0.4` (retire the dead range) and `0.3` (`reclaim.py --plan`
-then `--apply`) with the operator present, then cut a rehearsal from `fix/scrim-gate-truth`
-pinned at ≥ 90 minutes / 2 teams to validate C/D before touching E.
+**Next step in one line:** cut a rehearsal from `fix/scrim-gate-truth` pinned at ≥ 90 minutes /
+2 teams to validate C/D before touching E.
+
+**Twin session observed while finishing (03:19 local):** another session launched
+`run-agent-scrim.py --competition scrim-one-light --comp-dir …/run-84f36292/comp --skip-deploy
+--keep-range` (run dirs `manual-20261202-031442/031702/031936` appeared beside the live range).
+That is why `0.4` was **not** run: `run-84f36292` is the workspace a concurrent scrim is using,
+so retiring it now would pull the range out from under them. `0.3` (`reclaim.py --plan`) also
+stays for a quiet window — and the workspace's own `manual-*` dirs will need the same review
+before any relocate. One engine golden test (`test_golden_dc_contract.py`, unrelated to
+scrim_report) failed once at 03:20 during that scrim and then passed 2/2 in isolation; it does
+not touch the files in this branch, and the suite is green when no scrim is live.
