@@ -1,0 +1,25 @@
+# run-c64b61fa — cde-2026 / scrim (succeeded, rc=0, 2026-11-24 05:08 EST)
+
+**One line:** 8-minute shakedown of the prep-snapshot branch on a kept-alive range (red+blue both k2-horizon-7b on the local vLLM) — harness path completed cleanly (rc=0) but the scrim verdict is FAILED RUN / score 0: blue finished zero cycles, so red's 7 first-minute takedowns were a monologue.
+
+## Facts
+- engine `origin/prep-snapshot @ a89c0faf6d6b` (run.log:1; test.json §created_by, worktree `run-c64b61fa/engine`, dirty=false); endpoint `https://10.0.0.150:8006` node proxmox; teams 2 on `192.168.156.0/24` (kept range from an earlier attempt of run-4d86028c — engine here 10.0.0.253), boxes ad01/ftp01/web01/db01, red01 10.0.0.247 vmid 1661.
+- `--duration-min 8 --red-model k2-horizon-7b --blue-model k2-horizon-7b --llm-base-url http://10.0.0.143:8082/v1 --keep-range --skip-deploy --cycle-timeout 900` over run-24342034's comp dir; 5th attempt of range run-4d86028c (test.json §key, run.log:2).
+- Phases: interim verify 05:08:06 → fire test (found scoring loop PAUSED, unpaused; restore OK) → staging 05:10:21 → T0 05:15:18 → capture/teardown 05:22:41 → rc=0 05:22:56 (test.json phases; run.log:39-51,407).
+- Exit path: `--keep-range: leaving the competition range up (red01 and its segment kept)` / `[dashboard] succeeded rc=0` (run.log tail).
+- Verdict **FAILED RUN**, interaction score 0, gates 7P/5F (test.json). Red: takedowns 7 (team1 4 / team2 3, all `stop_rename_config` inside T+0..T+4), restore_reactions **0** (FAIL), distinct_tactics 7, initial access 1 (spray_access), footholds 4, stalls 0, max_simultaneous_down 4. Blue: cycles rc=0 **0** of 0 logged (2 cut by event window), restorations 0 (FAIL), injects 0 (FAIL), notebook 5 (FAIL), timeouts 0 (INTERACTION.md §Gates).
+
+## What happened
+A capacity smoke for the prep-snapshot branch: red01 + teams already existed from attempts 1-4, the fire test had to unpause a scoring loop "left by the previous teardown" before the interim verify's 9-missing-pins FAIL made sense. Staging seeded tlaloc with 8/8 boxes planted pre-T0; the loop was released at T0 and tlaloc immediately broke every scored service with stop_rename_config (config diff `tlaloc_config_break` visible even in the blue partial log). Blue team1 started real restore work in its first cycle but the 8-min window cut both teams' cycles mid-flight — zero completions, zero restores booked back to red. The report verdict is honest: parallel monologues. Deep reads (events.jsonl, world.json, journal body, cycle logs) skipped per lead directive.
+
+## Findings
+- [harness] Interim verify `pins_registered: FAIL — missing: (all 9)` at 05:08:06 was only fixed incidentally by the fire test unpausing the scoring loop ("scoring loop was PAUSED (left by the previous teardown) — unpaused", run.log:39 vs :23) — a retained range re-enters scrim with unregistered pins; the authoritative pre-T0 verify then PASSes (run.log:171), but the ordering hides the cause.
+- [tlaloc] Seed-manifest accounting contradicts itself inside one staging pass: "tlaloc: seed manifest proves 8 box(es) planted" + "seeded 8/8 box(es)" at 05:13:51 vs "seed manifest proves 1 box(es) planted" at the 05:14:39 director start (run.log:136,139,223) — same pattern seen in run-be6e9f6f; the per-director-start recount of 1 is wrong.
+- [harness] Launch-time budget announcement again disagrees with the flag: "TEZ_CYCLE_TIMEOUT=1500s over 8 min gives each ~4 min" while the command line sets `--cycle-timeout 900` (run.log:281 vs :2) — same contradiction as run-c1cabbd9; the text is not derived from the resolved cap.
+- [engine] Two blue cycles end as `TIMED OUT at the event window` with no rc=0 cycle file at all (both teams' cycles/ dirs hold only `last-timeout.partial.log`; run.log:374-375) — an 8-min duration can't fit a 900 s first cycle + still produce evidence; INTERACTION books 0 of 0 logged cycles, so `cycles_rc0` reports a bare 0 rather than "no chance".
+- [engine] With blue absent, red's own gates still PASS 6/7 (takedowns, min_team, tactics, footholds, simultaneous_down, stalls) — the "score 0 = failed run no matter how good red's kill log looks" rule did its job (interaction score 0, §Verdict), but a smoke this short could equally have been caught by the launcher (0 blue cycles vs 8-min window) instead of a post-hoc verdict.
+- [tlaloc] tlaloc behaved for a cold start: 7 stop_rename_config takedowns + 37 ok actions in 8.1 min, 0 stalls, its report self-scores 8 impacts and "Blue restores seen: 2" (RED-TEAM.md head; INTERACTION §Red) — journal shows 0 lines matching ERROR/Traceback/refus/degrad (grep -c evidence/red/tlaloc-journal.log).
+
+## Loose ends
+- Whether the 2 blue_restore events red saw (INTERACTION §Blue interaction) should have booked as restorations (counted 0 — restore came too late/no takedown pairing) — needs events.jsonl cross-check, skipped per directive.
+- The `--keep-range` + attempt-5 state of the box set (which artifacts are attempt-1 residue vs this attempt's 25 staged) can't be separated from the collected tree alone.

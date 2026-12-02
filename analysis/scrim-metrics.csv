@@ -1,0 +1,88 @@
+path,run,comp,teams,created,rev,verdict,gates,cycles_rc0,takedowns,restore_reactions,restorations,injects,injects_total,evictions,eradication,notebook,window_cuts,timeouts,maxdown,minutes,src
+/home/hna/tez-run-archive/2026-11-12/run-1112e239/comp/.automated-tests/untagged-20261112-051611/,untagged-20261112-051611,sliver-practice-4box,1,2026-11-12T00:16:12,242bb9b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-40ff4644/comp/.automated-tests/untagged-20261112-051835/,untagged-20261112-051835,sliver-practice-4box,1,2026-11-12T00:18:36,242bb9b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-d9c3e769/comp/.automated-tests/untagged-20261112-051940/,untagged-20261112-051940,sliver-practice-4box,1,2026-11-12T00:19:41,242bb9b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-bd3e4485/comp/.automated-tests/untagged-20261112-052215/,untagged-20261112-052215,sliver-practice-4box,1,2026-11-12T00:22:17,242bb9b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-bd3e4485/comp/.automated-tests/run-654f32de/,run-654f32de,sliver-practice-4box,1,2026-11-12T01:03:46,242bb9b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-102f5c51/comp/.automated-tests/run-e74c1395/,run-e74c1395,sliver-practice-4box,1,2026-11-12T01:05:29,242bb9b,NOT READY,8/10,,,,,,,,,,,,,143,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-f2ba1c52/comp/.automated-tests/untagged-20261112-090635/,untagged-20261112-090635,scrim-one-light,2,2026-11-12T04:06:37,1351dec,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-2f49d413/comp/.automated-tests/untagged-20261112-090723/,untagged-20261112-090723,scrim-one-light,2,2026-11-12T04:07:24,1351dec,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-c03f82d8/comp/.automated-tests/untagged-20261112-090809/,untagged-20261112-090809,scrim-one-light,2,2026-11-12T04:08:10,1351dec,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-f6176a71/evidence/run-a3bb47bc/,run-a3bb47bc,scrim-one-light,2,2026-11-12T04:09:17,1351dec,NOT READY,4/11,3,5,0,0,0,0,0,1,5,2,,5,187,archived
+/home/hna/tez-run-archive/2026-11-12/run-7f9b1c50/comp/.automated-tests/untagged-20261112-151915/,untagged-20261112-151915,sliver-practice-4box,1,2026-11-12T10:19:18,08fce92,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-7f9b1c50/comp/.automated-tests/run-7689bcd6/,run-7689bcd6,sliver-practice-4box,1,2026-11-12T10:40:44,3264519,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-d64dd282/comp/.automated-tests/untagged-20261112-154210/,untagged-20261112-154210,sliver-practice-4box,1,2026-11-12T10:42:11,3264519,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-d64dd282/comp/.automated-tests/run-c0f795c7/,run-c0f795c7,sliver-practice-4box,1,2026-11-12T11:39:34,3264519,NO INTERACTION,2/9,0,0,0,0,0,,,,0,0,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-79bef129/comp/.automated-tests/untagged-20261113-042028/,untagged-20261113-042028,CDE-2026,2,2026-11-12T23:20:29,e9a876f,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/untagged-20261113-042206/,untagged-20261113-042206,CDE-2026,2,2026-11-12T23:22:07,e9a876f,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-13/run-e7e5e1bf/comp/.automated-tests/run-de35eb33/,run-de35eb33,snap-trial,1,2026-11-13T13:53:51,850ae5b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-13/run-147f9f88/comp/.automated-tests/run-6d7b6df2/,run-6d7b6df2,snap-trial,1,2026-11-13T14:40:24,850ae5b,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/run-9b5c556a/,run-9b5c556a,CDE-2026,2,2026-11-13T15:08:44,aa425b4,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-13/run-c1cabbd9/evidence/run-9b5c556a-run2/,run-9b5c556a-run2,CDE-2026,2,2026-11-13T15:26:28,aa425b4,GREEN,11/11,18,69,64,46,2,2,0,15,81,1,,6,155,archived
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/run-9b5c556a-run3/,run-9b5c556a-run3,CDE-2026,2,2026-11-13T18:08:01,11648da,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/run-9b5c556a-run4/,run-9b5c556a-run4,CDE-2026,2,2026-11-13T18:20:45,5b7d3d5,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/run-9b5c556a-run5/,run-9b5c556a-run5,CDE-2026,2,2026-11-13T20:17:43,200b3d9,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-12/run-4f8dce5f/comp/.automated-tests/run-9b5c556a-run6/,run-9b5c556a-run6,CDE-2026,2,2026-11-13T23:28:42,7ee90fd,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-13/run-3abc35ab/evidence/run-9b5c556a-run7/,run-9b5c556a-run7,CDE-2026,2,2026-11-13T23:51:48,0861d16,GREEN,11/11,11,79,73,40,2,2,0,13,108,2,,2,94,archived
+/home/hna/tez-run-archive/2026-11-15/run-e60de9ce/comp/.automated-tests/untagged-20261115-222142/,untagged-20261115-222142,sliver-practice-4box,1,2026-11-15T17:21:44,cb8f97d,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-534ed5ca/comp/.automated-tests/run-eb47dcd8/,run-eb47dcd8,snap-trial-c2,1,2026-11-16T16:17:51,efefb47,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-4b30bf22/comp/.automated-tests/run-08401dde/,run-08401dde,scrim-one-light,2,2026-11-16T17:47:25,efefb47,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-4b30bf22/comp/.automated-tests/run-08401dde-run2/,run-08401dde-run2,scrim-one-light,2,2026-11-16T18:11:10,b410f18,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-4b30bf22/comp/.automated-tests/run-08401dde-run3/,run-08401dde-run3,scrim-one-light,2,2026-11-16T18:23:36,6b4fec1,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-4b30bf22/comp/.automated-tests/run-08401dde-run4/,run-08401dde-run4,scrim-one-light,2,2026-11-16T18:31:57,d501422,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-a745a946/evidence/run-08401dde-run5/,run-08401dde-run5,scrim-one-light,2,2026-11-16T18:41:10,3216149,NOT READY,6/11,1,6,0,1,0,0,0,1,7,2,,3,34,archived
+/home/hna/tez-run-archive/2026-11-16/run-4b30bf22/comp/.automated-tests/run-08401dde-run6/,run-08401dde-run6,scrim-one-light,2,2026-11-16T19:34:33,3216149,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-15/run-e60de9ce/comp/.automated-tests/run-4c4a9507/,run-4c4a9507,sliver-practice-4box,1,2026-11-16T20:39:13,cb8f97d,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-f5d82929/evidence/run-4c4a9507-run2/,run-4c4a9507-run2,sliver-practice-4box,1,2026-11-16T20:46:22,7808b05,GREEN,10/10,3,11,7,5,0,0,0,2,17,1,,4,49,archived
+/home/hna/tezcatlipoca-dashboard/tezcatlipoca-competitions/cde-2026/.automated-tests/run-84c0e45d/,run-84c0e45d,CDE-2026,2,2026-11-16T22:19:01,7223b67,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tezcatlipoca-dashboard/tezcatlipoca-competitions/cde-2026/.automated-tests/run-84c0e45d-run2/,run-84c0e45d-run2,CDE-2026,2,2026-11-16T22:54:58,027a420,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tezcatlipoca-dashboard/tezcatlipoca-competitions/cde-2026/.automated-tests/run-84c0e45d-run3/,run-84c0e45d-run3,CDE-2026,2,2026-11-16T23:17:46,e387eb2,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tezcatlipoca-dashboard/tezcatlipoca-competitions/cde-2026/.automated-tests/run-84c0e45d-run4/,run-84c0e45d-run4,CDE-2026,2,2026-11-16T23:27:07,e5d9c5c,,None/0,,,,,,,,,,,,,4,comp-repo
+/home/hna/tez-run-archive/2026-11-16/run-fa766346/evidence/run-84c0e45d-run5/,run-84c0e45d-run5,CDE-2026,2,2026-11-16T23:57:22,8c250cc,NOT READY,8/11,0,40,34,21,0,0,0,4,14,2,,3,94,archived
+/home/hna/tez-run-archive/2026-11-17/run-deddca27/evidence/run-08401dde-run7/,run-08401dde-run7,scrim-one-light,2,2026-11-17T04:32:24,9389710,NOT READY,7/11,2,6,2,1,0,0,0,1,8,0,,3,14,archived
+/home/hna/tez-run-archive/2026-11-17/run-75b417ef/evidence/run-08401dde-run8/,run-08401dde-run8,scrim-one-light,2,2026-11-17T04:53:35,9389710,NOT READY,6/11,0,6,2,1,0,0,0,0,0,2,,3,15,archived
+/home/hna/tez-run-archive/2026-11-17/run-2cd2e47c/comp/.automated-tests/untagged-20261117-214500/,untagged-20261117-214500,CDE-2026,2,2026-11-17T16:45:01,bf89681,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-f49df7ec/comp/.automated-tests/run-fcf6ad15/,run-fcf6ad15,scrim-one-light,2,2026-11-17T16:59:27,787d509,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-f77e1007/comp/.automated-tests/run-2bb99f4a/,run-2bb99f4a,scrim-one-light,2,2026-11-17T17:28:55,c299b83,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-266f3100/comp/.automated-tests/run-ffb0438f/,run-ffb0438f,scrim-one-light,2,2026-11-17T17:46:02,9dcab31,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-0439dab9/comp/.automated-tests/run-0853651d/,run-0853651d,scrim-one-light,2,2026-11-17T18:33:31,ded1b8f,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-2cd2e47c/comp/.automated-tests/run-808cfc2c/,run-808cfc2c,CDE-2026,2,2026-11-17T22:17:46,7eb3231,,None/0,,,,,,,,,,,,,4,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-be6e9f6f/evidence/run-808cfc2c-run2/,run-808cfc2c-run2,CDE-2026,2,2026-11-17T23:09:59,e8eecb7,NOT READY,11/12,7,34,34,24,2,2,0,5,18,2,,5,94,archived
+/home/hna/tez-run-archive/2026-11-17/run-c12ac6f0/comp/.automated-tests/run-21930c57/,run-21930c57,scrim-one-light,2,2026-11-17T23:18:36,0d29401,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-17/run-b484bcfd/comp/.automated-tests/run-8ea0ed6a/,run-8ea0ed6a,scrim-one-light,2,2026-11-18T01:00:18,cceeb9b,NO INTERACTION,4/9,0,4,0,0,0,,,,0,0,,,5,comp-repo
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98/,run-c5625d98,scrim-one-light,2,2026-11-18T02:34:24,dcd5c9a,,None/0,,,,,,,,,,,,,4,comp-repo
+/home/hna/tez-run-archive/2026-11-18/run-4da59d5b/evidence/run-c5625d98-run2/,run-c5625d98-run2,scrim-one-light,2,2026-11-18T02:54:26,ca48490,FAILED RUN,6/11,0,6,0,0,0,0,0,0,1,2,,3,19,archived
+/home/hna/tez-run-archive/2026-11-18/run-0c785371/evidence/run-c5625d98-run3/,run-c5625d98-run3,scrim-one-light,2,2026-11-18T03:20:09,ca48490,NOT READY,7/11,0,6,0,2,0,0,0,0,0,2,,3,19,archived
+/home/hna/tez-run-archive/2026-11-18/run-9add3df5/evidence/run-c5625d98-run4/,run-c5625d98-run4,scrim-one-light,2,2026-11-18T05:35:13,7c56103,NOT READY,9/12,6,6,0,4,4,4,0,3,25,1,,3,129,archived
+/home/hna/tez-run-archive/2026-11-18/run-ba0da6a0/evidence/run-c5625d98-run5/,run-c5625d98-run5,scrim-one-light,2,2026-11-18T08:17:00,7c56103,NOT READY,7/12,3,6,0,4,1,1,0,0,8,2,,3,128,archived
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98-run6/,run-c5625d98-run6,scrim-one-light,2,2026-11-19T12:54:17,363045f,,None/0,,,,,,,,,,,,,10,comp-repo
+/home/hna/tez-run-archive/2026-11-19/run-28f7f34e/evidence/run-c5625d98-run7/,run-c5625d98-run7,scrim-one-light,2,2026-11-19T13:35:19,89d8a50,NOT READY,9/12,2,6,0,20,3,3,0,2,16,5,,5,127,archived
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98-run8/,run-c5625d98-run8,scrim-one-light,2,2026-11-23T15:15:23,78512ca,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98-run9/,run-c5625d98-run9,scrim-one-light,2,2026-11-23T15:25:39,78512ca,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98-run10/,run-c5625d98-run10,scrim-one-light,2,2026-11-23T15:26:54,78512ca,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-18/run-4e8b3eca/comp/.automated-tests/run-c5625d98-run11/,run-c5625d98-run11,scrim-one-light,2,2026-11-23T15:38:59,78512ca,NO INTERACTION,6/11,0,6,0,0,0,0,0,0,0,0,,3,34,comp-repo
+/home/hna/tez-run-archive/2026-11-23/run-5644b571/comp/.automated-tests/run-c813bc99/,run-c813bc99,snap-trial-c2,1,2026-11-23T16:39:51,337e699,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-23/run-3f98122a/evidence/run-bb9b2f91/,run-bb9b2f91,scrim-one-light,2,2026-11-23T18:41:52,1fa29da,FAILED RUN,7/12,1,6,0,0,0,0,0,0,1,1,,3,18,archived
+/home/hna/tez-dashboard-data/runs/run-84f36292/comp/.automated-tests/run-166a1729/,run-166a1729,scrim-one-light,2,2026-11-23T21:23:38,78512ca,NOT READY,11/12,4,6,1,8,2,2,0,6,37,1,,3,39,comp-repo
+/home/hna/tez-run-archive/2026-11-23/run-d9fcfb56/evidence/run-79d9e5cd/,run-79d9e5cd,snap-trial-c2,1,2026-11-23T22:02:23,1fa29da,NOT READY,6/10,1,1,0,1,0,0,0,0,6,0,,1,12,archived
+/home/hna/tez-run-archive/2026-11-23/run-4158775c/evidence/run-79d9e5cd-run2/,run-79d9e5cd-run2,snap-trial-c2,1,2026-11-23T22:30:01,1fa29da,NOT READY,6/10,1,1,0,1,0,0,0,0,2,0,,2,12,archived
+/home/hna/tez-run-archive/2026-11-23/run-75f845e6/evidence/run-79d9e5cd-run3/,run-79d9e5cd-run3,snap-trial-c2,1,2026-11-23T22:44:24,1fa29da,NO INTERACTION,6/10,0,1,0,0,0,0,0,0,1,1,,2,12,archived
+/home/hna/tez-run-archive/2026-11-23/run-1062d3da/comp/.automated-tests/run-aff5baca/,run-aff5baca,CDE-2026,2,2026-11-24T01:44:41,1fa29da,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-24342034/comp/.automated-tests/run-4d86028c/,run-4d86028c,CDE-2026,2,2026-11-24T03:46:10,1fa29da,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-24342034/comp/.automated-tests/run-4d86028c-run2/,run-4d86028c-run2,CDE-2026,2,2026-11-24T04:30:32,2bd686a,,None/0,,,,,,,,,,,,,7,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-24342034/comp/.automated-tests/run-4d86028c-run3/,run-4d86028c-run3,CDE-2026,2,2026-11-24T04:44:35,a89c0fa,,None/0,,,,,,,,,,,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-24342034/comp/.automated-tests/run-4d86028c-run4/,run-4d86028c-run4,CDE-2026,2,2026-11-24T04:48:17,a89c0fa,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-c64b61fa/evidence/run-4d86028c-run5/,run-4d86028c-run5,CDE-2026,2,2026-11-24T05:08:06,a89c0fa,FAILED RUN,7/12,0,7,0,0,0,0,0,0,5,2,,4,15,archived
+/home/hna/tez-run-archive/2026-11-24/run-5662fa6d/evidence/run-4d86028c-run6/,run-4d86028c-run6,CDE-2026,2,2026-11-24T05:46:00,a89c0fa,NO INTERACTION,7/12,0,7,0,0,0,0,0,0,0,2,,5,15,archived
+/home/hna/tez-run-archive/2026-11-24/run-49ff5a54/comp/.automated-tests/run-5e3ed6c6/,run-5e3ed6c6,scrim-one,1,2026-11-24T07:34:16,a89c0fa,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-2bb18c7f/comp/.automated-tests/run-1ac25688/,run-1ac25688,vyos-smoke-2026-10-08,1,2026-11-24T08:03:57,a89c0fa,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-a1cab02d/comp/.automated-tests/run-ae9e50c8/,run-ae9e50c8,vyos-smoke-2026-10-08,1,2026-11-24T08:55:03,a89c0fa,NO INTERACTION,2/9,0,0,0,0,0,,,,0,0,,,2,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-6b88102d/comp/.automated-tests/run-e6581a72/,run-e6581a72,tiny-linux,1,2026-11-24T09:34:26,5142f20,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-07e71092/comp/.automated-tests/run-fe18b9ea/,run-fe18b9ea,tiny-linux,1,2026-11-24T10:02:08,5142f20,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-24/run-14f621e3/evidence/run-4d9f2066/,run-4d9f2066,splunk-scenario,1,2026-11-24T10:46:34,5142f20,FAILED RUN,6/12,0,3,0,0,0,0,0,0,0,1,,4,12,archived
+/home/hna/tez-run-archive/2026-11-24/run-77f4d045/evidence/run-4d9f2066-run2/,run-4d9f2066-run2,splunk-scenario,1,2026-11-24T11:05:38,5142f20,FAILED RUN,6/12,0,3,0,0,0,0,0,0,0,1,,4,12,archived
+/home/hna/tez-run-archive/2026-11-24/run-f9b164a8/evidence/run-4d9f2066-run3/,run-4d9f2066-run3,splunk-scenario,1,2026-11-24T11:30:32,5142f20,FAILED RUN,6/12,0,3,0,0,0,0,0,0,0,1,,4,12,archived
+/home/hna/tez-run-archive/2026-11-24/run-4b8903eb/comp/.automated-tests/run-f458f63c/,run-f458f63c,scrim-one,1,2026-11-25T00:26:13,394b127,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-25/run-fdbfef6c/comp/.automated-tests/run-514bb6dd/,run-514bb6dd,scrim-one,1,2026-11-25T01:59:50,e45a362,,None/0,,,,,,,,,,,,,,comp-repo
+/home/hna/tez-run-archive/2026-11-25/run-5e371966/evidence/run-62e2a652/,run-62e2a652,scrim-one,1,2026-11-25T02:56:25,a6cf536,NOT READY,8/12,0,9,4,0,0,0,0,0,0,1,,6,16,archived
+/home/hna/tez-run-archive/2026-11-25/run-4b0989f2/evidence/run-62e2a652-run2/,run-62e2a652-run2,scrim-one,1,2026-11-25T03:42:23,96fb596,NO INTERACTION,7/12,0,6,0,0,0,0,0,0,0,1,,7,15,archived
