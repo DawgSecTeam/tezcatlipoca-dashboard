@@ -20,7 +20,7 @@ import uuid
 import importlib.util
 from pathlib import Path
 
-from dashboard import config, estate, nodes, ranges, workspaces
+from dashboard import config, estate, evidence, nodes, ranges, workspaces
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +87,33 @@ def artifacts_root(run):
 
 class RunRefused(Exception):
     pass
+
+def scrim_lock_holder(workspace):
+    """The scrim holding this range's flock, or None. The engine owns the file; we read it.
+
+    A manually-run scrim holds this lock and leaves no run record, so the queue's own
+    live-run check cannot see it — a destroy submitted from another session erased a
+    range mid-event (run-f44496fd). The engine's teardown refuses too; this makes the
+    refusal arrive before a run exists.
+    """
+    import fcntl
+    slug = re.sub(r"[^A-Za-z0-9._-]", "_", str(Path(workspace).resolve()))
+    path = Path.home() / ".tezcatlipoca" / "locks" / f"scrim-{slug}.lock"
+    if not path.exists():
+        return None
+    with path.open("a+") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.seek(0)
+            text = (fh.read() or "").strip()
+            try:
+                return json.loads(text) if text else {"pid": "?"}
+            except ValueError:
+                return {"pid": text or "?"}
+        fcntl.flock(fh, fcntl.LOCK_UN)
+    return None
+
 
 
 def missing_driver_deps(spec=importlib.util.find_spec):
@@ -189,7 +216,7 @@ def build_command(action, comp_id, ws, params, nodes_file=None):
             cmd += ["--nodes", str(nodes_file)]
         for flag in ("--new", "--from-template", "--red-vmid", "--red-ip", "--red-model",
                      "--blue-model", "--llm-base-url", "--blue-base-url", "--keep-range",
-                     "--blue2-base-url", "--blue2-model",
+                     "--blue2-base-url", "--blue2-model", "--blue-concurrency",
                      "--blue-watchdog", "--skip-deploy", "--resume-event", "--cycle-timeout",
                      "--scoring-vmid", "--team-identifiers", "--engine-mgmt-ip"):
             val = params.get(flag.lstrip("-").replace("-", "_"))
@@ -252,6 +279,13 @@ class RunManager:
                                                "error": error})
             log.warning("closed orphaned run %s (%s/%s): %s", run_id, run["comp_id"],
                         run["action"], error)
+        # A restart used to close the row and leave a fully live estate behind: run-425e6b8d
+        # was orphaned at 19:56 with engine, 8 team boxes and red01 up, and five later scrims
+        # adopted that range. Reclaim only what the orphan itself built.
+        for run in orphans:
+            closed = self.store.get_run(run["id"]) or run
+            if self._owns_workspace(closed, "failed"):
+                self._auto_reclaim(closed, closed.get("returncode"))
         return [run["id"] for run in orphans]
 
     def reconcile_requests(self):
@@ -399,6 +433,36 @@ class RunManager:
             params["_destroy_comp_dir"] = str(target)
             if params.get("comp_dir"):
                 params["comp_dir"] = str(target)
+            self._validate_action_params(action, params, target)
+            if action == "destroy":
+                holder = scrim_lock_holder(target)
+                if holder:
+                    raise RunRefused(
+                        f"a scrim is running on this range (pid {holder.get('pid')}, "
+                        f"since {holder.get('started') or '?'}) — it owns red01 and the "
+                        f"fire-test target, so the range cannot be torn down until it "
+                        f"finishes or is cancelled")
+            # A scrim measures a range; a redeploy/verify/delete_team rewrites it. The
+            # engine's lock only serialises scrim-vs-scrim, so a redeploy rolled boxes to
+            # `succeeded rc=0` at 04:49:47 while the lock holder was mid-scrim on the same
+            # workspace (run-ffc3e740 lineage). The queue owns this knowledge, so refuse it
+            # here rather than trusting the engine to notice.
+            RANGE_WRITERS = ("redeploy", "verify", "delete_team", "start", "freeze",
+                             "resume", "end")
+            if action == "scrim":
+                moving = self._live_run_for(target, RANGE_WRITERS)
+                if moving is not None:
+                    raise RunRefused(
+                        f"{moving['id']} is running a {moving['action']} on this range — a "
+                        f"scrim cannot start while the range is moving under it")
+            elif action in RANGE_WRITERS and action != "start":
+                # `start` has its own, more specific refusal below (the scrim harness starts
+                # the competition itself), so this generic wording must not shadow it.
+                live_scrim = self._live_run_for(target, ("scrim",))
+                if live_scrim is not None:
+                    raise RunRefused(
+                        f"{live_scrim['id']} is running a scrim on this range — a "
+                        f"{action} would rewrite the range the scrim is measuring")
             # The UI hides lifecycle controls on a failed/incomplete range (`torn`), but the
             # API and MCP reach the same workspace. The engine may answer from a leftover VM;
             # the range has no infrastructure the lifecycle can drive.
@@ -419,6 +483,14 @@ class RunManager:
             # that is still moving under it. Pause/resume/end remain available: stopping is
             # always safe, and an operator may need it while a recovery run is in flight.
             if action == "start":
+                flat = estate.load_flat(target)
+                if flat.get("started") and not params.get("force_start"):
+                    # Four starts on one range in 54 minutes (2026-11-13) moved T0 three
+                    # times and made every score computed across that window meaningless.
+                    raise RunRefused(
+                        "the competition clock already started (the estate document records "
+                        "run.started=true) — freeze or end it, or pass force_start to "
+                        "re-anchor T0 deliberately")
                 live_range_op = self._live_run_for(target, ("redeploy", "verify", "delete_team"))
                 if live_range_op is not None:
                     raise RunRefused(
@@ -571,6 +643,37 @@ class RunManager:
     def _live_deploy_for(self, comp_dir):
         """The deploy still building this workspace, or None."""
         return self._live_run_for(comp_dir, ("deploy",))
+
+    def _validate_action_params(self, action, params, ws):
+        """Refuse params the action cannot honour, before a run row exists.
+
+        Two failures in the review cost full runs for a flag: a resume carrying
+        `--keep-templates` (a destroy-only flag) died in argparse with rc=2, and a redeploy
+        asking for team `2` on a one-team competition was refused by the engine after the
+        record existed. Both are cheaper to refuse here, with the owner.
+        """
+        if params.get("keep_templates") and action in RESUME_ACTIONS:
+            raise RunRefused(
+                "keep_templates is a destroy flag; a resume reuses the workspace's templates "
+                "by design — drop it (create-competition.py has no such option)")
+        if action in RESUME_ACTIONS and params.get("from_phase"):
+            flat = estate.load_flat(ws)
+            last = int(flat.get("last_phase") or 0)
+            want = int(params["from_phase"])
+            if want < last + 1 and not params.get("force_from_phase"):
+                raise RunRefused(
+                    f"from_phase {want} skips work the document says completed: it records "
+                    f"phase {last} as the last one finished, so a resume enters at "
+                    f"{last + 1}. Pass force_from_phase to skip ahead deliberately")
+        if action == "redeploy" and params.get("teams"):
+            flat = estate.load_flat(ws)
+            roster = flat.get("teams") or {}
+            selector = str(params["teams"])
+            if roster and selector.isdigit() and int(selector) > len(roster):
+                raise RunRefused(
+                    f"this range has {len(roster)} team(s) ({', '.join(sorted(roster))}) — "
+                    f"team {selector} does not exist; redeploy takes an existing team key, "
+                    f"not a count")
 
     def _live_run_for(self, comp_dir, actions):
         """The newest in-flight run of `actions` on this workspace, or None.
@@ -792,6 +895,52 @@ class RunManager:
         return event
 
     @staticmethod
+    def _secret_values(ws):
+        """Every secret the estate document holds, long enough to be worth matching."""
+        values = set()
+        flat = estate.load_flat(ws)
+        for key, value in flat.items():
+            if not any(word in key for word in ("password", "token", "secret", "cred")):
+                continue
+            if isinstance(value, str) and len(value) >= 8:
+                values.add(value)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    if isinstance(item, str) and len(item) >= 8:
+                        values.add(item)
+                    elif isinstance(item, dict):
+                        values.update(v for v in item.values()
+                                      if isinstance(v, str) and len(v) >= 8)
+        return values
+
+    def _scrub_run_log(self, run):
+        """Replace any estate secret that reached `run.log` (the driver's banner printed them).
+
+        Six successful deploys in the 2026-12 review wrote admin/scoring/team credentials to
+        their own log, and one error tail quoted a box password. Fixing the banner is the
+        engine's job (workstream D6); this is the last-resort scrub for logs already written,
+        including a driver that prints them again. Secrets are matched as whole values so a
+        short token cannot mangle unrelated text.
+        """
+        path = (run or {}).get("log_path")
+        ws = Path(run["run_dir"]) / "comp" if run and run.get("run_dir") else None
+        if not path or not ws or not ws.is_dir():
+            return
+        try:
+            secrets = {v for v in self._secret_values(ws) if len(v) >= 8}
+            if not secrets:
+                return
+            text = Path(path).read_text(errors="replace")
+            scrubbed = text
+            for value in sorted(secrets, key=len, reverse=True):
+                scrubbed = scrubbed.replace(value, "<redacted>")
+            if scrubbed != text:
+                Path(path).write_text(scrubbed)
+                log.warning("scrubbed %d secret value(s) from %s", len(secrets), path)
+        except Exception:  # a scrub must never fail the run that already finished
+            log.exception("could not scrub the run log for %s", run.get("id"))
+
+    @staticmethod
     def _append_run_log(run, message):
         """Append an operator-facing line to a run's own log.
 
@@ -915,6 +1064,50 @@ class RunManager:
         rng = next((r for r in ranges.build_ranges(self.store) if r["key"] == key), None)
         return bool(rng and rng["state"] == "retired")
 
+    def _derived_error(self, run_id):
+        """One redacted cause line for a failed run that never raised (or a note when none)."""
+        from dashboard import diagnose
+        run = self.store.get_run(run_id)
+        if not run:
+            return None
+        try:
+            text, base, _size, first_line = diagnose._log_tail(run)
+            cause = diagnose.find_cause(text, base, first_line) if text else None
+        except Exception:  # never turn bookkeeping into the failure
+            log.exception("could not derive a cause for %s", run_id)
+            return None
+        if cause and cause.get("quote"):
+            return cause["quote"][:400]
+        return f"exit rc={run.get('returncode')} with no diagnostic line (see run.log)"
+
+    def _record_verdict(self, run, ended_at):
+        """Copy the scrim's own verdict onto the run record (and nothing else).
+
+        The harness's `test.json` is the only place a rehearsal's outcome exists; without
+        this the board reports a 0-interaction run as `succeeded rc=0`. Attribution is by
+        time-in-workspace (dashboard/evidence.py), so a run never inherits a set another run
+        produced — the three mislabelled run records the 2026-12 archive review found.
+        """
+        if not run or not run.get("run_dir"):
+            return
+        found = evidence.latest_verdict(run["run_dir"], run.get("started_at"), ended_at,
+                                        run_id=run["id"])
+        if not found:
+            return
+        gates = json.dumps(found["gates"], sort_keys=True) if found.get("gates") else None
+        try:
+            self.store.update_run(run["id"], verdict=found["verdict"], score=found["score"],
+                                  gates=gates, evidence_key=found["key"],
+                                  engine_run_id=found.get("engine_run_id"))
+        except Exception:  # a verdict must never turn a finished run into a crash
+            log.exception("could not record the verdict for %s", run["id"])
+            return
+        self._append_run_log(
+            run, f"verdict: {found['verdict']} (score {found['score']}, set {found['key']})")
+        self._emit(run["id"], "lifecycle",
+                   data={"verdict": found["verdict"], "score": found["score"],
+                         "evidence_key": found["key"]})
+
     def _finish(self, run_id, rc, error=None, cancelling=False):
         if error is not None:
             state = "failed"
@@ -924,15 +1117,23 @@ class RunManager:
             state = "cancelled"
         else:
             state = "failed"
-        self.store.update_run(run_id, state=state, returncode=rc, error=error,
-                              ended_at=time.time())
+        ended = time.time()
+        if error is None and state == "failed":
+            # A driver that exits non-zero without raising leaves `error` NULL (104 of 105
+            # failed rows in the 2026-12 review). The cause is in the log the run already
+            # wrote; diagnose's extractor is the one place that knows how to find and
+            # redact it, so ask it instead of storing a bare rc.
+            error = self._derived_error(run_id)
+        self.store.update_run(run_id, state=state, returncode=rc, error=error, ended_at=ended)
         run = self.store.get_run(run_id) or {}
+        self._record_verdict(run, ended)
         detail = f"{state}"
         if rc is not None:
             detail += f" rc={rc}"
         if error:
             detail += f": {error}"
         self._append_run_log(run, detail)
+        self._scrub_run_log(run)
         self._emit(run_id, "lifecycle",
                    data={"state": state, "returncode": rc, "error": error})
         if state in ("failed", "cancelled"):
@@ -954,8 +1155,8 @@ class RunManager:
         # trap stayed armed. A cancel is still the operator's own hand on the wheel — it
         # rests as `cancelled`, not `failed`, and never reclaims — and a deploy that
         # crashed before recording any VM reclaims nothing (no-op by design below).
-        if state == "failed" and run.get("action") == "deploy":
-            self._auto_reclaim(run, rc)
+        if state in ("failed", "cancelled") and self._owns_workspace(run, state):
+            self._auto_reclaim(run, rc, state=state)
         # An approved reset request rides the redeploy run that resolves it: a clean exit
         # is `done`, anything else is `failed` (the team's chip frees the box either way —
         # done/denied/failed all allow a new request). The update is conditional so the
@@ -968,8 +1169,30 @@ class RunManager:
                                                     "status": outcome, "team": req["team"],
                                                     "box": req["box"]})
 
-    def _auto_reclaim(self, run, rc):
-        """Submit the destroy that reclaims a failed deploy's leftovers (automatic since the 2026-11-08 directive).
+    def _owns_workspace(self, run, state):
+        """Whether this run built the range in its own workspace, so reclaiming it is safe.
+
+        Only a run that created the range may reclaim it: a deploy always does; a scrim does
+        only when it ran its own deploy (a `--skip-deploy` scrim borrowed someone else's
+        range, and destroying it would be the cross-range teardown the tag guard exists to
+        stop). A cancel reclaims too (run-1062d3da left 9 VMIDs and 2 bridges that blocked
+        the next deploy for two hours) unless the caller asked to keep the range.
+        """
+        if not run.get("run_dir"):
+            return False
+        params = run.get("params") or {}
+        if params.get("keep_range"):
+            log.info("run %s asked to keep its range — not reclaiming", run["id"])
+            return False
+        action = run.get("action")
+        if action == "deploy":
+            return True
+        if action == "scrim":
+            return not params.get("skip_deploy")
+        return False
+
+    def _auto_reclaim(self, run, rc, state="failed"):
+        """Submit the destroy that reclaims a failed or cancelled deploy's leftovers.
 
         Reuses the one reclaim path that is proven against these workspaces — a destroy run
         walking the estate document — rather than reaching for Proxmox from the dashboard.
@@ -978,23 +1201,28 @@ class RunManager:
         """
         run_id = run["id"]
         ws = Path(run["run_dir"]) / "comp" if run.get("run_dir") else None
-        if not ws or not ws.is_dir() or not ranges.has_vms(ws):
-            # Nothing recorded to reclaim: a phase-1 crash touched no VM, and a destroy
-            # run over an empty workspace would only add noise to the ledger.
+        if not ws or not ws.is_dir():
+            log.info("auto-reclaim for %s: no workspace to walk, nothing to reclaim", run_id)
+            self._append_run_log(run, "reclaim skipped: workspace missing")
+            return
+        if not ranges.has_vms(ws):
+            # Nothing recorded: a phase-1 crash touched no VM. Say so on the run itself —
+            # "no reclaim line" used to be indistinguishable from "reclaim failed".
             log.info("auto-reclaim for %s: workspace records no VMs, nothing to reclaim", run_id)
+            self._append_run_log(run, "reclaim skipped: workspace records no VMs")
             return
         try:
             # templates are what a practice range exists to validate and what makes the retry
             # affordable: a failed deploy reclaims its VMs, never the goldens phase 4 built
             created = self.submit(run["comp_id"], "destroy", run.get("engine_ref"),
                                   {"comp_dir": str(ws), "teams_only": True,
-                                   "reason": f"auto-reclaim after {run_id} failed (rc={rc})"})
+                                   "reason": f"auto-reclaim after {run_id} {state} (rc={rc})"})
         except Exception as exc:  # the deploy already failed: a refused reclaim is a note,
             log.warning("auto-reclaim for %s refused: %s", run_id, exc)
             self._append_run_log(run, f"auto-reclaim refused: {exc}")
             return
-        log.warning("auto-reclaim destroy %s submitted for failed deploy %s",
-                    created["id"], run_id)
+        log.warning("auto-reclaim destroy %s submitted for %s %s (%s)",
+                    created["id"], run.get("action"), run_id, state)
         self._append_run_log(run, f"auto-reclaim destroy submitted: {created['id']}")
         self._emit(run_id, "lifecycle", data={"state": "failed", "auto_reclaim_run": created["id"]})
 
