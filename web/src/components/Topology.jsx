@@ -7,15 +7,15 @@ import { kindOf } from '../api'
 // (docs/pfsense-inpath-2026-09-28.md, docs/architecture.md).
 const DOT = { windows: 'var(--win)', linux: 'var(--lin)', firewall: 'var(--fw)', engine: 'var(--eng)' }
 
-// Each node is a small floating tile: page-coloured face, bright rim, soft shadow, coloured dot.
+// Each node is a crisp elevated card: surface face, subtle border, light shadow, colored dot.
 function Node({ x, y, w, h, label, sub, kind, onClick, selected, tip }) {
   return (
     <g onClick={onClick} className={onClick ? 'cursor-pointer [&:hover>rect]:[stroke:var(--accent)]' : ''} transform={`translate(${x - w / 2},${y - h / 2})`}>
       {tip && <title>{tip}</title>}
-      <rect width={w} height={h} rx="16" fill="var(--bg)" stroke={selected ? 'var(--accent)' : 'var(--edge)'} strokeWidth="2.5" filter="url(#tile-shadow)" style={{ transition: 'stroke .2s' }} />
-      <circle cx="16" cy={h / 2} r="4" fill={DOT[kind]} />
-      <text x={28} y={sub ? h / 2 - 2 : h / 2 + 4} fontSize="13" fontWeight="600" fill="var(--fg)">{label}</text>
-      {sub && <text x={28} y={h / 2 + 14} fontSize="11" fill="var(--muted)">{sub}</text>}
+      <rect width={w} height={h} rx="12" fill="var(--surface)" stroke={selected ? 'var(--accent)' : 'var(--edge)'} strokeWidth={selected ? '2' : '1.25'} filter="url(#tile-shadow)" style={{ transition: 'stroke .15s' }} />
+      <circle cx="16" cy={h / 2} r="3.75" fill={DOT[kind]} />
+      <text x={28} y={sub ? h / 2 - 2 : h / 2 + 4} fontSize="12.5" fontWeight="600" fill="var(--fg)">{label}</text>
+      {sub && <text x={28} y={h / 2 + 13} fontSize="10.5" fill="var(--muted)">{sub}</text>}
     </g>
   )
 }
@@ -60,8 +60,8 @@ export default function Topology({ boxes, onSelect, selected }) {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ maxHeight: H }}>
       <defs>
-        <filter id="tile-shadow" x="-30%" y="-40%" width="160%" height="200%">
-          <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#000" floodOpacity="0.16" />
+        <filter id="tile-shadow" x="-15%" y="-20%" width="130%" height="150%">
+          <feDropShadow dx="0" dy="1.5" stdDeviation="2" floodColor="#0f172a" floodOpacity="0.09" />
         </filter>
       </defs>
       {/* Engine ─ transit ─ firewalls ─ team switch: real packets cross the transit /30. */}

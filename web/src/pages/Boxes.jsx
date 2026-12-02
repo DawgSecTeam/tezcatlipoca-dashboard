@@ -124,7 +124,7 @@ function NewFirewallModal({ open, onClose, comp, onCreated }) {
           <Field label="RAM (MB)"><input type="number" min="256" step="256" className={inputCls} value={form.memory_mb} onChange={set('memory_mb')} /></Field>
           <Field label="Disk (GB)"><input type="number" min="1" className={inputCls} value={form.disk_gb} onChange={set('disk_gb')} /></Field>
         </div>
-        <div className="rounded-2xl bg-sunken p-3 font-mono text-xs text-muted shadow-inset">
+        <div className="rounded-lg border border-line bg-sunken/50 p-3 font-mono text-xs text-muted">
           <div>WAN&nbsp;&nbsp;172.31.&lt;team&gt;.2/30 · transit vmbrW&lt;team&gt;</div>
           <div>LAN&nbsp;&nbsp;192.168.&lt;team&gt;.1/24 · the boxes' gateway</div>
         </div>
@@ -164,47 +164,83 @@ export default function Boxes() {
           <Button variant="primary" onClick={() => setAdding(true)}><Icon name="plus" />Add box</Button>
         </div>} />
 
-      <Card className="rise rise-1 mb-10 p-6">
+      <Card className="rise rise-1 mb-5 p-5">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="display text-2xl">Topology</h2>
+          <h2 className="text-sm font-semibold">Network topology</h2>
           <TopologyLegend boxes={comp.boxes} />
         </div>
         <Topology boxes={comp.boxes} onSelect={(b) => navigate(`/c/${comp.id}/boxes/${b.name}`)} />
       </Card>
 
-      <Card className="rise rise-2 p-6">
-        <h2 className="display mb-5 text-2xl">All boxes</h2>
+      <Card className="rise rise-2 overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <h2 className="text-sm font-semibold">All boxes <span className="ml-1 font-normal text-faint">{comp.boxes.length}</span></h2>
+        </div>
         {comp.boxes.length === 0 ? (
           <EmptyState icon="box" title="No boxes yet" action={<Button variant="primary" onClick={() => setAdding(true)}><Icon name="plus" />Add the first box</Button>}>
             Pick an operating system and an address; services and misconfigs come next.
           </EmptyState>
         ) : (
-          <div className="space-y-3">
-            {sorted.map((b) => (
-              <Link key={b.name} to={`/c/${comp.id}/boxes/${b.name}`} className="tile tile-hover group flex items-center gap-5 px-5 py-3">
-                <div className="w-32 min-w-0">
-                  <div className="truncate font-mono font-semibold">{b.name}</div>
-                  <div className="font-mono text-xs text-faint">.{b.last_octet}</div>
-                </div>
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <PlatformBadge platform={kindOf(b)} />
-                  {/* A template whose name IS the platform ("windows") printed twice. */}
-                  {b.template && b.template !== kindOf(b) && <span className="truncate font-mono text-sm text-muted">{b.template}</span>}
-                  {b.in_path && <span className="chip bg-sunken text-fw">firewall · in-path</span>}
-                  {b.unmanaged && !b.in_path && <span className="chip bg-sunken text-faint">unmanaged</span>}
-                </div>
-                <div className="hidden items-center gap-4 lg:flex">
-                  <Spec icon="cpu">{b.cpu}</Spec>
-                  <Spec icon="ram">{fmtMem(b.memory_mb)}</Spec>
-                  <Spec icon="disk">{b.disk_gb ? `${b.disk_gb} GB` : 'template'}</Spec>
-                </div>
-                <div className="flex w-36 items-center justify-end gap-4">
-                  <Spec icon="service">{count(comp.box_services, b.name)}</Spec>
-                  <Spec icon="shield">{count(comp.box_vulns, b.name)}</Spec>
-                </div>
-                <span className="flex items-center gap-1 text-sm text-faint transition group-hover:text-accent">Edit<Icon name="chevron" className="h-3.5 w-3.5" /></span>
-              </Link>
-            ))}
+          <div className="table-scroll">
+            <table className="w-full min-w-[42rem] text-left">
+              <thead>
+                <tr className="border-b border-line bg-sunken/35 text-[11px] font-semibold uppercase tracking-wider text-faint">
+                  <th className="px-5 py-2.5">Box</th>
+                  <th className="px-4 py-2.5">Platform / template</th>
+                  <th className="px-4 py-2.5">Resources</th>
+                  <th className="px-4 py-2.5">Services</th>
+                  <th className="px-4 py-2.5">Misconfigs</th>
+                  <th className="px-5 py-2.5 text-right">Edit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {sorted.map((b) => {
+                  const svcs = count(comp.box_services, b.name)
+                  const vulns = count(comp.box_vulns, b.name)
+                  const bare = !b.unmanaged && vulns === 0
+                  return (
+                    <tr key={b.name} onClick={() => navigate(`/c/${comp.id}/boxes/${b.name}`)}
+                      className="group cursor-pointer text-sm transition hover:bg-sunken/40">
+                      <td className="px-5 py-3">
+                        <div className="font-mono font-semibold text-fg group-hover:text-accent">{b.name}</div>
+                        <div className="font-mono text-xs text-faint">192.168.&lt;team&gt;.{b.last_octet}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <PlatformBadge platform={kindOf(b)} />
+                          {b.template && b.template !== kindOf(b) && <span className="truncate font-mono text-xs text-muted">{b.template}</span>}
+                          {b.in_path && <span className="chip bg-danger-soft/70 text-fw">in-path firewall</span>}
+                          {b.unmanaged && !b.in_path && <span className="chip bg-sunken text-faint">unmanaged</span>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Spec icon="cpu">{b.cpu}</Spec>
+                          <Spec icon="ram">{fmtMem(b.memory_mb)}</Spec>
+                          <Spec icon="disk">{b.disk_gb ? `${b.disk_gb} GB` : 'template'}</Spec>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums text-muted">
+                        {b.unmanaged ? '—' : svcs}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums">
+                        {b.unmanaged
+                          ? <span className="text-faint">—</span>
+                          : bare
+                            ? <span className="chip bg-warn-soft text-warn" title="No misconfigs planted yet">0</span>
+                            : <span className="text-muted">{vulns}</span>}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <Link to={`/c/${comp.id}/boxes/${b.name}`} onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-faint transition group-hover:text-accent">
+                          Open<Icon name="chevron" className="h-3.5 w-3.5" />
+                        </Link>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </Card>

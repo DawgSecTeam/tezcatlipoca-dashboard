@@ -14,7 +14,7 @@ function Bar({ inj, span, tall }) {
   const o = inj.open_offset_min ?? 0, d = inj.due_offset_min ?? o, c = inj.close_offset_min ?? d
   const pct = (m) => `${(m / span) * 100}%`
   return (
-    <div className={`relative w-full rounded-full bg-sunken shadow-inset ${tall ? 'h-3' : 'h-1.5'}`}>
+    <div className={`relative w-full rounded-full bg-sunken ${tall ? 'h-2.5' : 'h-1.5'}`}>
       <div className="absolute inset-y-0 rounded-full bg-accent" style={{ left: pct(o), width: `max(${pct(d - o)}, 4px)` }} />
       <div className="absolute inset-y-0 rounded-r-full bg-accent opacity-30" style={{ left: pct(d), width: pct(c - d) }} />
     </div>
@@ -144,30 +144,42 @@ export default function Injects() {
   const openNew = () => { setForm({ slug: `${nextNum}-`, title: '' }); setSlugTouched(false); setErr(null); setCreating(true) }
 
   return (
-    <div className="flex h-full gap-8">
-      <section className="panel rise flex w-80 shrink-0 flex-col">
-        <div className="flex items-center justify-between px-6 pt-6 pb-4">
-          <button onClick={() => navigate(`/c/${comp.id}/injects`)} className="text-left" title="Show the schedule">
-            <h1 className="display text-3xl">Injects</h1>
+    <div className="flex min-h-[calc(100vh-5rem)] flex-col gap-5 lg:h-[calc(100vh-3.5rem)] lg:flex-row">
+      <section className="panel rise flex w-full shrink-0 flex-col lg:w-80">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <div>
+            <h1 className="display text-2xl">Injects</h1>
             <span className="text-xs text-faint">{list.length ? `${list.length} across ${hours(span)}` : 'Timed taskings'}</span>
-          </button>
-          <Button variant="primary" className="h-9 w-9 !p-0" onClick={openNew} title="New inject" aria-label="New inject"><Icon name="plus" /></Button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {slug && list.length > 0 && (
+              <Button variant="ghost" className="!px-2.5 !py-1.5 text-xs text-muted" onClick={() => navigate(`/c/${comp.id}/injects`)} title="Show full timeline schedule">
+                <Icon name="clock" className="h-3.5 w-3.5" />Schedule
+              </Button>
+            )}
+            <Button variant="primary" className="h-8 w-8 !p-0" onClick={openNew} title="New inject" aria-label="New inject"><Icon name="plus" /></Button>
+          </div>
         </div>
-        <ul className="flex-1 space-y-3 overflow-auto px-6 pb-6 pt-1">
+        <ul className="flex-1 space-y-1.5 overflow-auto overscroll-contain p-3">
           {list.length === 0 && <li><EmptyState icon="injects" title="No injects yet" action={<Button onClick={openNew}><Icon name="plus" />New inject</Button>}>Timed written tasks released during the event.</EmptyState></li>}
-          {list.map((i) => (
-            <li key={i.slug}>
-              <button onClick={() => navigate(`/c/${comp.id}/injects/${i.slug}`)}
-                className={`tile tile-hover w-full px-4 py-3 text-left ${slug === i.slug ? 'hatched !border-accent' : ''}`}>
-                <div className="truncate text-sm font-semibold" title={i.title || i.slug}>{i.title || i.slug}</div>
-                <div className="mb-2 mt-0.5 font-mono text-[11px] text-faint">{fmtOffset(i.open_offset_min)} → due {fmtOffset(i.due_offset_min)}</div>
-                <Bar inj={i} span={span} />
-              </button>
-            </li>
-          ))}
+          {list.map((i) => {
+            const active = slug === i.slug
+            return (
+              <li key={i.slug}>
+                <button onClick={() => navigate(`/c/${comp.id}/injects/${i.slug}`)}
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    active ? 'border-accent/40 bg-accent-soft' : 'border-transparent hover:border-line hover:bg-sunken/50'
+                  }`}>
+                  <div className={`truncate text-sm font-semibold ${active ? 'text-accent' : 'text-fg'}`} title={i.title || i.slug}>{i.title || i.slug}</div>
+                  <div className="mb-2 mt-0.5 font-mono text-[11px] text-faint">{fmtOffset(i.open_offset_min)} → due {fmtOffset(i.due_offset_min)}</div>
+                  <Bar inj={i} span={span} />
+                </button>
+              </li>
+            )
+          })}
         </ul>
       </section>
-      <section className="-my-6 -mr-6 min-w-0 flex-1 overflow-auto py-6 pl-1 pr-6">
+      <section className="min-w-0 flex-1 overflow-auto pb-6">
         {slug ? <InjectEditor key={slug} comp={comp} slug={slug} onChanged={reload} />
           : list.length ? <Schedule list={list} span={span} onPick={(s) => navigate(`/c/${comp.id}/injects/${s}`)} />
           : <Card className="flex h-full items-center justify-center"><EmptyState icon="clock" title="Your schedule appears here">Create injects and they line up on a timeline from T0.</EmptyState></Card>}

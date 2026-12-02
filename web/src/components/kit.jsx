@@ -71,9 +71,9 @@ export function ToastProvider({ children }) {
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      <div className="pointer-events-none fixed bottom-6 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-5 left-1/2 z-[60] flex -translate-x-1/2 flex-col items-center gap-2" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className="toast tile flex items-center gap-2 !rounded-full px-4 py-2 text-sm" style={{ animation: 'toast-in .25s cubic-bezier(.2,.7,.2,1)' }}>
+          <div key={t.id} className="toast pointer-events-auto flex items-center gap-2 rounded-full border border-edge bg-surface px-4 py-2 text-sm shadow-md" style={{ animation: 'toast-in .2s cubic-bezier(.2,.7,.2,1)' }}>
             <span className={t.tone === 'error' ? 'text-danger' : 'text-accent'}><Icon name={t.tone === 'error' ? 'warn' : 'check'} /></span>
             {t.message}
           </div>
@@ -125,13 +125,13 @@ export function Crumbs({ items }) {
 
 export function PageHeader({ crumbs, title, sub, actions, mono }) {
   return (
-    <header className="rise mb-8 flex flex-wrap items-end justify-between gap-4">
+    <header className="rise mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {crumbs && <Crumbs items={crumbs} />}
-        <h1 className={`display truncate text-5xl ${mono ? '!font-mono !text-4xl !tracking-tight' : ''}`}>{title}</h1>
-        {sub && <div className="mt-2 text-sm text-muted">{sub}</div>}
+        <h1 className={`display truncate text-3xl sm:text-4xl ${mono ? '!font-mono !text-2xl sm:!text-3xl !tracking-tight' : ''}`}>{title}</h1>
+        {sub && <div className="mt-1.5 text-sm text-muted">{sub}</div>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-3">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </header>
   )
 }
@@ -139,8 +139,8 @@ export function PageHeader({ crumbs, title, sub, actions, mono }) {
 export function EmptyState({ icon = 'sparkle', title, children, action }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-sunken text-faint shadow-inset"><Icon name={icon} className="h-5 w-5" /></div>
-      <div className="font-semibold">{title}</div>
+      <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl border border-line bg-sunken/70 text-faint"><Icon name={icon} className="h-5 w-5" /></div>
+      <div className="text-sm font-semibold text-fg">{title}</div>
       {children && <div className="mt-1 max-w-sm text-sm text-muted">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -151,11 +151,11 @@ export function Stepper({ value, onChange, min = 1, max = 50 }) {
   const n = Number(value) || min
   const clamp = (v) => Math.max(min, Math.min(max, v))
   return (
-    <div className="flex items-center gap-2">
-      <button type="button" className="btn h-10 w-10 !p-0 text-lg" onClick={() => onChange(clamp(n - 1))} disabled={n <= min} aria-label="Fewer">−</button>
-      <input className="field h-10 w-20 text-center text-base font-semibold tabular-nums" value={value} inputMode="numeric"
+    <div className="flex items-center gap-1.5">
+      <button type="button" className="btn h-9 w-9 !p-0 text-base" onClick={() => onChange(clamp(n - 1))} disabled={n <= min} aria-label="Fewer">−</button>
+      <input className="field h-9 w-16 text-center text-sm font-semibold tabular-nums" value={value} inputMode="numeric"
         onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} onBlur={() => onChange(clamp(n))} />
-      <button type="button" className="btn h-10 w-10 !p-0 text-lg" onClick={() => onChange(clamp(n + 1))} disabled={n >= max} aria-label="More">+</button>
+      <button type="button" className="btn h-9 w-9 !p-0 text-base" onClick={() => onChange(clamp(n + 1))} disabled={n >= max} aria-label="More">+</button>
     </div>
   )
 }

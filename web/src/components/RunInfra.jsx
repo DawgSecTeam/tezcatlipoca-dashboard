@@ -21,8 +21,8 @@ const TH = ({ children }) => <th className="px-4 py-2">{children}</th>
 
 function Stat({ k, v }) {
   return (
-    <div className="min-w-16 rounded-2xl bg-sunken px-4 py-2 text-center shadow-inset">
-      <div className="text-lg font-semibold tabular-nums">{v}</div>
+    <div className="min-w-16 rounded-xl border border-line bg-sunken/50 px-3.5 py-2 text-center">
+      <div className="text-base font-semibold tabular-nums">{v}</div>
       <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{k}</div>
     </div>
   )
@@ -88,18 +88,18 @@ function Networks({ networks, platform }) {
       <h3 className="px-5 pt-4 pb-3 text-sm font-semibold">Networks <span className="font-normal text-faint">{networks.length}</span></h3>
       <div className="overflow-x-auto"><table className="w-full text-left">
         <thead>
-          <tr className="border-t-2 border-line text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <tr className="border-y border-line bg-sunken/35 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <TH>Name</TH><TH>Kind</TH><TH>{platform === 'gcp' ? 'Zone' : 'Node'}</TH><TH>Teams</TH><TH>Comment</TH>
           </tr>
         </thead>
-        <tbody className="divide-y-2 divide-line">
+        <tbody className="divide-y divide-line">
           {networks.map((n, i) => (
-            <tr key={`${n.node}-${n.name}-${i}`} className="text-sm">
-              <td className="px-4 py-2 font-mono">{n.name}</td>
-              <td className="px-4 py-2"><span className="chip bg-sunken text-muted">{NET_KIND[n.kind] || n.kind || '—'}</span></td>
-              <td className="px-4 py-2 font-mono text-xs text-muted">{n.node || '—'}</td>
-              <td className="px-4 py-2 font-mono text-xs text-muted">{(n.teams || []).join(', ') || '—'}</td>
-              <td className="px-4 py-2 text-xs text-muted" title={n.comment || ''}>{n.comment || '—'}</td>
+            <tr key={`${n.node}-${n.name}-${i}`} className="text-sm transition hover:bg-sunken/35">
+              <td className="px-4 py-2.5 font-mono font-medium">{n.name}</td>
+              <td className="px-4 py-2.5"><span className="chip border border-line bg-sunken text-muted">{NET_KIND[n.kind] || n.kind || '—'}</span></td>
+              <td className="px-4 py-2.5 font-mono text-xs text-muted">{n.node || '—'}</td>
+              <td className="px-4 py-2.5 font-mono text-xs text-muted">{(n.teams || []).join(', ') || '—'}</td>
+              <td className="px-4 py-2.5 text-xs text-muted" title={n.comment || ''}>{n.comment || '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -193,27 +193,31 @@ export default function RunInfra({ run, comp, inventory, teardownFailed = false 
         </div>
       )}
 
-      <DeployFacts deploy={inventory.deploy} linked={!retired && !failed} />
-      {(journal || retired || failed) && <TeardownJournal teardown={teardown} opHref={opHref} failed={failed} />}
-      <MachineInventory machines={inventory.machines} platform={inventory.platform} />
-      {networks.length > 0 && <Networks networks={networks} platform={inventory.platform} />}
+      {(failed || (journal && !teardown?.red01_done)) && <TeardownJournal teardown={teardown} opHref={opHref} failed={failed} />}
 
-      <Card className="p-5">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <DeployFacts deploy={inventory.deploy} linked={!retired && !failed} />
+        <Card className="flex flex-col justify-between p-5">
+          <div>
             <div className="label !mb-1">Workspace</div>
             <p className="break-all font-mono text-xs text-muted">{range?.key || 'Unknown workspace'}</p>
           </div>
-          <div className="flex gap-3">
+          <div className="mt-4 flex flex-wrap gap-2.5">
             <Stat k="Teams" v={counts.teams ?? teams.length} />
             <Stat k="Boxes" v={counts.boxes ?? boxCount} />
             <Stat k="Networks" v={counts.networks ?? networks.length} />
           </div>
-        </div>
-        {boxCount > 0 && range?.id && <p className="mt-3 text-xs"><Link to={`/ranges/${range.id}/teams`} className="text-accent hover:underline">Team boxes, addresses and recovery are on the Teams tab</Link></p>}
-        {!journal && !retired && !failed && <p className="mt-3 text-xs text-muted">No teardown steps have been recorded for this workspace.</p>}
-        <p className="mt-2 text-xs text-faint">Counts and addresses come from recorded workspace state, not a live hypervisor scan. Power and reachability are not checked; leftover records may survive teardown.</p>
-      </Card>
+          <div className="mt-4 space-y-1.5">
+            {boxCount > 0 && range?.id && <p className="text-xs"><Link to={`/ranges/${range.id}/teams`} className="font-medium text-accent hover:underline">Team boxes, addresses and recovery are on the Teams tab →</Link></p>}
+            {!journal && !retired && !failed && <p className="text-xs text-muted">No teardown steps have been recorded for this workspace.</p>}
+            <p className="text-[11px] leading-relaxed text-faint">Counts and addresses come from recorded workspace state, not a live hypervisor scan. Power and reachability are not checked; leftover records may survive teardown.</p>
+          </div>
+        </Card>
+      </div>
+
+      <MachineInventory machines={inventory.machines} platform={inventory.platform} />
+      {networks.length > 0 && <Networks networks={networks} platform={inventory.platform} />}
+      {!(failed || (journal && !teardown?.red01_done)) && (journal || retired) && <TeardownJournal teardown={teardown} opHref={opHref} failed={failed} />}
     </div>
   )
 }

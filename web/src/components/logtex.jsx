@@ -178,10 +178,10 @@ export function LogView({ log, height = '60vh', showPhases = false, focus = null
               if (e.key === 'Enter' && hits.length) { e.preventDefault(); scrollToLine(hits[hit % hits.length]); setHit((h) => (h + 1) % hits.length) }
               if (e.key === 'Escape') { setQ(''); setHit(0) }
             }}
-            placeholder="Search the log…" className="field !w-44 !rounded-full !py-1.5 text-xs" />
+            placeholder="Search the log…" className="field !w-44 !py-1 text-xs" />
           {!follow && (
             <button onClick={() => { setFollow(true); if (pre.current) pre.current.scrollTop = pre.current.scrollHeight }}
-              className="chip bg-sunken px-2.5 py-1 text-xs text-muted transition hover:text-accent" title="Jump to the end and follow">
+              className="chip border border-line bg-surface px-2.5 py-1 text-xs text-muted transition hover:text-accent" title="Jump to the end and follow">
               Latest ↓
             </button>
           )}
@@ -191,7 +191,7 @@ export function LogView({ log, height = '60vh', showPhases = false, focus = null
         </div>
       </div>
       <pre ref={pre} style={{ height }}
-        className="relative overflow-auto rounded-2xl bg-sunken p-4 font-mono text-xs leading-relaxed text-fg shadow-inset">
+        className="relative overflow-auto overscroll-contain rounded-xl border border-line bg-sunken/70 p-4 font-mono text-xs leading-relaxed text-fg">
         {lines.map((l, i) => (
           <div key={i} className={q && hits.includes(i) ? 'rounded bg-accent-soft/60' : undefined}>
             {l.spans.map((s, j) => <span key={j} className={s.cls}>{s.t}</span>)}

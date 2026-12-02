@@ -6,10 +6,10 @@ import { Card } from './ui'
 import { Icon, agoMs, fmtDur } from './kit'
 
 const TONE = {
-  error: { chip: 'bg-danger-soft text-danger', dot: 'bg-danger', label: 'Needs attention' },
-  warning: { chip: 'bg-sunken text-lin', dot: 'bg-lin', label: 'Check' },
-  info: { chip: 'bg-sunken text-muted', dot: 'bg-muted', label: 'Info' },
-  ok: { chip: 'bg-accent-soft text-accent', dot: 'bg-accent', label: 'Healthy' },
+  error: { chip: 'bg-danger-soft text-danger', dot: 'bg-danger', border: 'border-t-[3px] border-t-danger', label: 'Needs attention' },
+  warning: { chip: 'bg-warn-soft text-warn', dot: 'bg-warn', border: 'border-t-[3px] border-t-warn', label: 'Check' },
+  info: { chip: 'bg-sunken text-muted', dot: 'bg-muted', border: '', label: 'Info' },
+  ok: { chip: 'bg-accent-soft text-accent', dot: 'bg-accent', border: '', label: 'Healthy' },
 }
 
 const SOURCE_LABEL = { 'run-log': 'run log', 'run-summary': 'runner summary',
@@ -63,7 +63,7 @@ export default function Diagnosis({ diagnosis, onFocusLine }) {
   ].filter(Boolean)
 
   return (
-    <Card className="p-6">
+    <Card className={`p-5 ${tone.border}`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 className="label !mb-0">Diagnosis</h2>
         <span className={`chip px-2.5 py-1 ${tone.chip}`}>{tone.label}</span>

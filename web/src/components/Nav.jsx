@@ -3,31 +3,33 @@ import { Logo } from './kit'
 import Bell from './Bell'
 
 const tab = ({ isActive }) =>
-  `rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${isActive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`
+  `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+    isActive
+      ? 'bg-accent-soft font-semibold text-accent'
+      : 'text-muted hover:bg-sunken hover:text-fg'
+  }`
 
-// Page header for the standalone pages. The token dialog lives with the 401 handler that
-// opens it (TokenGate) and the theme follows the OS — neither belongs in a page header.
-// The reset-request bell rides the header everywhere it exists, instead of floating in a
-// corner of the viewport.
+// Unified compact top navigation bar for standalone pages. Keeps vertical footprint tight
+// so operational content sits immediately above the fold.
 export default function TopNav({ actions }) {
   return (
-    <div className="rise mb-12 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex items-center gap-5">
-        <NavLink to="/" className="flex items-center gap-2.5">
-          <Logo className="h-7 w-7" />
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
+      <div className="flex items-center gap-4">
+        <NavLink to="/" className="flex items-center gap-2 text-fg transition hover:opacity-85">
+          <Logo className="h-6 w-6" />
           <span className="text-sm font-semibold tracking-tight">tezcatlipoca</span>
         </NavLink>
-        <nav className="flex gap-1 rounded-full bg-sunken p-1 shadow-inset" aria-label="Sections">
+        <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
+        <nav className="flex items-center gap-1" aria-label="Sections">
           <NavLink to="/" end className={tab}>Live</NavLink>
           <NavLink to="/runs" className={tab}>Runs</NavLink>
           <NavLink to="/comps" className={tab}>Comps</NavLink>
         </nav>
       </div>
-      {/* ml-auto keeps the bell at the right edge when it wraps to its own row on a phone. */}
-      <div className="ml-auto flex items-center gap-3">
+      <div className="ml-auto flex items-center gap-2.5">
         {actions}
         <Bell />
       </div>
-    </div>
+    </header>
   )
 }

@@ -8,7 +8,6 @@ import DeployPanel, { RecentRuns } from '../components/DeployPanel'
 import { Button, Card, ErrorBanner, Field, inputCls } from '../components/ui'
 import { DifficultyMeter, Icon, PageHeader, useSaveHotkey, useToast } from '../components/kit'
 
-// The Compfile keys an author normally sets; anything else in the file is kept and shown below.
 const KNOWN = [
   ['name', 'Name'], ['scenario', 'Scenario'], ['difficulty', 'Difficulty'],
   ['domain_prefix', 'Domain prefix'], ['domain_suffix', 'Domain suffix'],
@@ -22,8 +21,6 @@ function InfoEditor({ comp, onSaved, onCancel }) {
   const set = (k, v) => setItems(items.some(([key]) => key === k) ? items.map(([key, val]) => [key, key === k ? v : val]) : [...items, [k, v]])
   const extra = items.filter(([k]) => !KNOWN.some(([kk]) => kk === k))
   const save = async () => {
-    // A blank name used to be silently dropped from the Compfile, so the competition fell back to
-    // its directory id with no error and no toast (2026-11-06 audit). Validate here, and say so.
     if (!get('name').trim()) {
       setErr(new Error('Name is required — a competition without one falls back to its folder id.'))
       return
@@ -34,7 +31,7 @@ function InfoEditor({ comp, onSaved, onCancel }) {
   useSaveHotkey(save, true)
 
   return (
-    <Card className="rise max-w-3xl space-y-4 p-6">
+    <Card className="rise max-w-3xl space-y-4 p-5">
       <ErrorBanner error={err} />
       <Field label="Name"><input className={inputCls} value={get('name')} onChange={(e) => set('name', e.target.value)} autoFocus /></Field>
       <Field label="Scenario" hint="The story competitors are told.">
@@ -51,7 +48,7 @@ function InfoEditor({ comp, onSaved, onCancel }) {
         </div>
       </Field>
       {extra.length > 0 && <p className="text-xs text-faint">Other Compfile keys ({extra.map(([k]) => k).join(', ')}) are kept as they are.</p>}
-      <div className="flex justify-end gap-3">
+      <div className="flex justify-end gap-2.5 pt-1">
         <Button onClick={onCancel}>Cancel</Button>
         <Button variant="primary" onClick={save}>Save</Button>
       </div>
@@ -59,16 +56,20 @@ function InfoEditor({ comp, onSaved, onCancel }) {
   )
 }
 
-function StatCard({ icon, n, label, hint, to, delay }) {
+function StatCard({ icon, n, label, hint, warn, to }) {
   return (
-    <Link to={to} className={`panel rise ${delay} group block p-5 transition duration-200 hover:-translate-y-1`}>
-      <div className="flex items-center justify-between text-faint">
-        <Icon name={icon} className="h-5 w-5" />
-        <Icon name="chevron" className="h-3.5 w-3.5 opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+    <Link to={to} className="panel group flex items-center gap-3.5 px-4 py-3.5 transition duration-150 hover:border-accent/40 hover:shadow-md">
+      <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line ${warn ? 'bg-warn-soft text-warn' : 'bg-sunken/70 text-faint group-hover:text-accent'}`}>
+        <Icon name={icon} className="h-4 w-4" />
       </div>
-      <div className="mt-3 text-3xl font-semibold tabular-nums">{n}</div>
-      <div className="text-sm text-muted">{label}</div>
-      {hint && <div className="mt-0.5 text-[11px] text-faint">{hint}</div>}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="text-xl font-semibold tabular-nums leading-none">{n}</span>
+          <span className="text-xs font-medium text-muted">{label}</span>
+        </div>
+        {hint && <div className={`mt-0.5 truncate text-[11px] ${warn ? 'text-warn' : 'text-faint'}`}>{hint}</div>}
+      </div>
+      <Icon name="chevron" className="h-3.5 w-3.5 shrink-0 text-faint opacity-60 transition group-hover:translate-x-0.5 group-hover:text-accent group-hover:opacity-100" />
     </Link>
   )
 }
@@ -85,38 +86,48 @@ export default function Overview() {
   return (
     <div className="pb-6">
       <PageHeader title={comp.name}
-        sub={<span className="flex flex-wrap items-center gap-3"><DifficultyMeter value={cf.difficulty} /><span className="chip bg-sunken px-2.5 py-1 font-mono text-muted">{domain}</span>
-          {cf.packet_source && <span className="chip bg-sunken px-2.5 py-1 text-muted" title="This comp was compiled from a packet profile">from <span className="ml-1 font-mono">{cf.packet_source}</span></span>}</span>}
-        actions={!editing && <Button variant="ghost" onClick={() => setEditing(true)}><Icon name="edit" />Edit info</Button>} />
+        sub={<span className="flex flex-wrap items-center gap-2.5">
+          <DifficultyMeter value={cf.difficulty} />
+          <span className="chip border border-line bg-surface px-2.5 py-0.5 font-mono text-muted">{domain}</span>
+          {cf.packet_source && <span className="chip border border-line bg-surface px-2.5 py-0.5 text-muted" title="This comp was compiled from a packet profile">from <span className="ml-1 font-mono">{cf.packet_source}</span></span>}
+        </span>}
+        actions={!editing && <Button onClick={() => setEditing(true)}><Icon name="edit" />Edit info</Button>} />
 
       {editing
-        ? <div className="mb-10"><InfoEditor comp={comp} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); reload() }} /></div>
-        : <p className="rise rise-1 mb-10 max-w-3xl text-[15px] leading-relaxed text-muted">
+        ? <div className="mb-6"><InfoEditor comp={comp} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); reload() }} /></div>
+        : <p className="rise rise-1 mb-5 max-w-3xl text-sm leading-relaxed text-muted">
             {cf.scenario || <button onClick={() => setEditing(true)} className="italic text-faint hover:text-accent">No scenario yet. Write one →</button>}
           </p>}
 
-      <div className="grid grid-cols-1 gap-8 xl:grid-cols-[1fr_360px]">
-        <div className="space-y-8">
-          <Card className="rise rise-1 p-6">
+      {/* Authoring summary strip right above the fold */}
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard icon="boxes" n={comp.boxes.length} label="Boxes" hint="per team" to={`${base}/boxes`} />
+        <StatCard icon="service" n={comp.services} label="Services" hint="scored + planted" to={`${base}/boxes`} />
+        <StatCard icon="shield" n={comp.misconfigs} label="Misconfigs" warn={bareBoxes > 0}
+          hint={bareBoxes ? `${bareBoxes} box${bareBoxes === 1 ? ' has' : 'es have'} none` : 'all managed covered'} to={`${base}/boxes`} />
+        <StatCard icon="injects" n={comp.injects} label="Injects" hint="timed briefings" to={`${base}/injects`} />
+      </div>
+
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
+        <div className="min-w-0 space-y-5">
+          {/* Deployed ranges of this competition come first so operators spot live instances immediately. */}
+          <CompRanges compId={comp.id} />
+
+          <Card className="rise rise-1 p-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="display text-2xl">Topology</h2>
+              <div className="flex items-baseline gap-3">
+                <h2 className="text-sm font-semibold">Network topology</h2>
+                <Link to={`${base}/boxes`} className="text-xs font-medium text-accent hover:underline">Manage boxes →</Link>
+              </div>
               <TopologyLegend boxes={comp.boxes} />
             </div>
-            <p className="mb-2 text-xs text-faint">Every team gets an identical copy of this network. Click a box to edit it.</p>
+            <p className="mb-2 text-xs text-faint">Every team gets an identical copy of this network. Click a box to edit its OS, services, or misconfigs.</p>
             <Topology boxes={comp.boxes} onSelect={(b) => navigate(`${base}/boxes/${b.name}`)} />
           </Card>
-          <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-            <StatCard icon="boxes" n={comp.boxes.length} label="Boxes" to={`${base}/boxes`} delay="rise-1" />
-            <StatCard icon="service" n={comp.services} label="Services" hint="scored + planted" to={`${base}/boxes`} delay="rise-2" />
-            <StatCard icon="shield" n={comp.misconfigs} label="Misconfigs" hint={bareBoxes ? `${bareBoxes} box${bareBoxes === 1 ? ' has' : 'es have'} none` : null} to={`${base}/boxes`} delay="rise-3" />
-            <StatCard icon="injects" n={comp.injects} label="Injects" to={`${base}/injects`} delay="rise-4" />
-          </div>
-          {/* The deploy panel is a tall column; without this the left side ended at the stat
-              cards and the page carried a hole in the middle. */}
-          <CompRanges compId={comp.id} />
+
           <RecentRuns compId={comp.id} />
         </div>
-        <div><DeployPanel comp={comp} /></div>
+        <div className="xl:sticky xl:top-6"><DeployPanel comp={comp} /></div>
       </div>
     </div>
   )

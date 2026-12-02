@@ -22,15 +22,23 @@ const recoveryModes = REDEPLOY_MODES.filter((mode) => mode !== 'reset' && mode !
 const matches = (values, query) => values.filter((value) => value != null).join(' ').toLowerCase().includes(query)
 
 function RecoveryMenu({ label, disabled, onSelect, children }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const closeAway = (e) => { if (ref.current?.open && !ref.current.contains(e.target)) ref.current.open = false }
+    const closeEsc = (e) => { if (e.key === 'Escape' && ref.current?.open) ref.current.open = false }
+    document.addEventListener('mousedown', closeAway)
+    document.addEventListener('keydown', closeEsc)
+    return () => { document.removeEventListener('mousedown', closeAway); document.removeEventListener('keydown', closeEsc) }
+  }, [])
   return (
-    <details className="relative text-xs">
-      <summary className="cursor-pointer rounded-lg px-2 py-1 text-muted hover:bg-sunken hover:text-fg" aria-label={label}>
-        Advanced
+    <details ref={ref} className="relative text-xs">
+      <summary className="cursor-pointer list-none rounded-lg border border-transparent px-2 py-1 font-medium text-muted transition hover:border-line hover:bg-sunken hover:text-fg" aria-label={label}>
+        Advanced ▾
       </summary>
-      <div className="mt-1 flex min-w-48 flex-col gap-1 rounded-xl border border-line bg-sunken p-2">
-        <p className="px-2 py-1 text-[11px] text-faint">{label}</p>
+      <div className="panel absolute right-0 top-full z-20 mt-1.5 flex min-w-52 flex-col gap-0.5 p-1.5 text-left shadow-md">
+        <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</p>
         {recoveryModes.map((mode) => (
-          <button key={mode} type="button" disabled={disabled} className="rounded-lg px-2 py-1.5 text-left text-muted hover:bg-bg disabled:opacity-40"
+          <button key={mode} type="button" disabled={disabled} className="rounded-lg px-2 py-1.5 text-left text-muted transition hover:bg-sunken hover:text-fg disabled:opacity-40"
             onClick={(event) => { event.currentTarget.closest('details').open = false; onSelect(mode) }}>
             {MODE_LABEL[mode] || mode}
           </button>
@@ -72,27 +80,27 @@ function TeamCard({ team, boxes, specs, range, compId, onRedeploy, onDelete, dis
   }
   return (
     <Card className="min-w-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
-        <h3 className="font-mono text-base font-semibold">{team.key}</h3>
-        {team.identifier && <span className="chip bg-sunken font-mono text-muted">id {team.identifier}</span>}
-        {team.subnet && <span className="chip bg-sunken font-mono text-muted">{team.subnet}</span>}
-        {team.engine_ip && <span className="chip bg-sunken font-mono text-muted" title="Recorded engine-side gateway address">gw {team.engine_ip}</span>}
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-line bg-sunken/35 px-4 py-3">
+        <h3 className="font-mono text-sm font-semibold text-fg">{team.key}</h3>
+        {team.identifier && <span className="chip border border-line bg-surface font-mono text-muted">id {team.identifier}</span>}
+        {team.subnet && <span className="chip border border-line bg-surface font-mono text-muted">{team.subnet}</span>}
+        {team.engine_ip && <span className="chip border border-line bg-surface font-mono text-muted" title="Recorded engine-side gateway address">gw {team.engine_ip}</span>}
         <span className="text-xs text-faint">{boxes.length === allBoxes.length ? allBoxes.length : `${boxes.length}/${allBoxes.length}`} boxes</span>
-        <div className="ml-auto flex items-start gap-2">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button variant="ghost" className="!py-1 text-xs" disabled={disabled || pending || !allBoxes.length}
             onClick={() => onRedeploy('', target, 'reset')}>Reset team boxes</Button>
           <RecoveryMenu label={`Recovery for all boxes in ${team.key}`} disabled={disabled || pending || !allBoxes.length}
             onSelect={(mode) => onRedeploy('', target, mode)}>
-            <button type="button" className="mt-1 rounded-lg border-t border-line px-2 py-2 text-left text-danger disabled:opacity-40"
+            <button type="button" className="mt-1 rounded-lg border-t border-line px-2 py-2 text-left text-danger transition hover:bg-danger-soft/60 disabled:opacity-40"
               disabled={disabled || pending} onClick={remove}>{pending ? 'Submitting removal…' : 'Remove team…'}</button>
           </RecoveryMenu>
         </div>
       </div>
-      {!boxes.length ? <p className="px-4 pb-3 text-xs text-faint">No boxes are recorded for this team.</p> : (
+      {!boxes.length ? <p className="px-4 py-3 text-xs text-faint">No boxes are recorded for this team.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[30rem] text-left">
             <thead>
-              <tr className="border-t border-line text-[11px] font-semibold uppercase tracking-wider text-faint">
+              <tr className="border-b border-line bg-sunken/20 text-[11px] font-semibold uppercase tracking-wider text-faint">
                 <th className="px-4 py-2">Box</th><th className="px-4 py-2">VMID</th>
                 <th className="px-4 py-2">Recorded IP</th><th className="px-4 py-2">Node</th>
                 {showDefinitions && <th className="px-4 py-2">Definition details</th>}<th className="px-4 py-2 text-right">Actions</th>
@@ -103,19 +111,19 @@ function TeamCard({ team, boxes, specs, range, compId, onRedeploy, onDelete, dis
                 const spec = specs.get(box.name)
                 const resources = spec && [spec.cpu && `${spec.cpu} vCPU`, spec.memory_mb && fmtMem(spec.memory_mb), spec.disk_gb && `${spec.disk_gb} GB`].filter(Boolean).join(' · ')
                 return (
-                  <tr key={`${box.name}-${box.vmid}-${index}`} className="text-sm">
-                    <td className="px-4 py-2 font-mono">{box.name}</td>
-                    <td className="px-4 py-2 font-mono text-xs tabular-nums text-muted">{box.vmid ?? '—'}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-muted">{box.ip || '—'}</td>
-                    <td className="px-4 py-2 font-mono text-xs text-muted">{box.node || '—'}</td>
-                    {showDefinitions && <td className="px-4 py-2">
+                  <tr key={`${box.name}-${box.vmid}-${index}`} className="text-sm transition hover:bg-sunken/35">
+                    <td className="px-4 py-2.5 font-mono font-medium">{box.name}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-muted">{box.vmid ?? '—'}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-muted">{box.ip || '—'}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-muted">{box.node || '—'}</td>
+                    {showDefinitions && <td className="px-4 py-2.5">
                       {spec ? <details className="text-xs text-muted"><summary className="cursor-pointer">{spec.template || 'Box definition'}</summary>
                         <div className="mt-2 flex flex-wrap items-center gap-2"><PlatformBadge platform={kindOf(spec)} />{resources}</div>
                         <p className="mt-1 text-faint">Current definition; not verified deployed configuration.</p>
                       </details> : <span className="text-xs text-faint">Unavailable</span>}
                     </td>}
-                    <td className="px-4 py-2 text-right">
-                      <div className="flex items-start justify-end gap-2">
+                    <td className="px-4 py-2.5 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Button variant="ghost" className="!py-1 text-xs" disabled={disabled || pending}
                           aria-label={`Reset ${team.key} ${box.name}`} onClick={() => onRedeploy(box.name, target, 'reset')}>Reset</Button>
                         <RecoveryMenu label={`Recovery for ${team.key} / ${box.name}`} disabled={disabled || pending}

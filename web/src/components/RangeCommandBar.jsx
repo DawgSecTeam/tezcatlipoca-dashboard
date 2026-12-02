@@ -113,21 +113,21 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
   }
 
   return (
-    <Card className="grid gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_auto]">
+    <Card className="grid gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
       {/* Scoring: the engine's live answer, and the controls that change it. */}
-      <section className="min-w-0 p-4 sm:p-5" aria-label="Scoring">
-        <div className="flex flex-wrap items-center gap-3">
+      <section className="min-w-0 p-4" aria-label="Scoring">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="label !mb-0">Scoring</span>
           {noEngine
-            ? <span className="chip bg-sunken px-2.5 py-1 text-xs text-muted">No engine recorded</span>
-            : view && <span className={`chip px-2.5 py-1 text-xs ${STATE_CLS[state] || STATE_CLS.unknown}`}>
+            ? <span className="chip bg-sunken px-2.5 py-0.5 text-xs text-muted">No engine recorded</span>
+            : view && <span className={`chip px-2.5 py-0.5 text-xs ${STATE_CLS[state] || STATE_CLS.unknown}`}>
                 {state === 'running' && <span className="mr-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />}
                 {STATE_TEXT[state] || state || 'unknown'}
               </span>}
           {round > 0 && <span className="font-mono text-xs text-faint">round {round}</span>}
           {!noEngine && (loading || competition.error) && <Spinner />}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {pending && <p className="text-sm text-accent" role="status">Submitting {pending}…</p>}
           {!noEngine && state === 'ready' && !scrimRunning && <Button variant="primary" disabled={blocked} onClick={() => submit('start')}><Icon name="play" />Start the competition</Button>}
           {!noEngine && state === 'ready' && scrimRunning && <p className="text-sm text-muted">A scrim is running this range; its harness starts the competition itself.</p>}
@@ -141,9 +141,6 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
         <ErrorBanner error={submitError || competition.error} onClose={submitError ? () => setSubmitError(null) : undefined} />
         {range.deploy_failed && !torn && <p className="mt-2 text-xs text-danger">The last deploy did not finish. Verify the range before starting the competition.</p>}
         {torn && <p className="mt-2 text-xs text-danger">{range.deploy_failed
-          // The poisoned range (2026-11-06): a failed deploy holding its VMs is not a
-          // teardown problem, and 'retry the teardown' would send the operator hunting a
-          // destroy that never ran. The reclaim IS the next step.
           ? 'The last deploy did not finish, and this range still holds the VMs and bridge it created. Destroy the range to release them, then redeploy — lifecycle controls stay disabled.'
           : 'This range\'s infrastructure is incomplete — its last teardown did not finish. Retry the teardown before driving the competition.'}</p>}
         {!torn && !noEngine && missingIdentity && <p className="mt-2 text-xs text-danger">Lifecycle actions require the range's competition identity and originating engine ref. Refresh the range details before submitting.</p>}
@@ -151,18 +148,16 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
       </section>
 
       {/* Tools: the operator's way in, and the logins they need on the way. */}
-      <section className="min-w-0 border-t border-line p-4 sm:p-5 lg:border-t-0 lg:border-l" aria-label="Tools and credentials">
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <span className="label !mb-0">Tools</span>
+      <section className="min-w-0 border-t border-line bg-sunken/25 p-4 lg:border-l lg:border-t-0" aria-label="Tools and credentials">
+        <div className="mb-2.5 flex flex-wrap items-center gap-2">
+          <span className="label !mb-0 mr-1">Tools</span>
           {!!links.length && links.map(([name, url]) => (
-            <a key={name} href={url} target="_blank" rel="noopener noreferrer" className="btn !px-3.5 !py-1.5 text-xs">
-              <Icon name={name === 'portal' ? 'boxes' : 'overview'} className="h-3.5 w-3.5" />{TOOL_TEXT[name]} ↗
+            <a key={name} href={url} target="_blank" rel="noopener noreferrer" className="btn !px-2.5 !py-1 text-xs">
+              <Icon name={name === 'portal' ? 'boxes' : 'overview'} className="h-3.5 w-3.5 text-muted" />{TOOL_TEXT[name]} ↗
             </a>
           ))}
         </div>
         {!noEngine && loading && <p className="text-sm text-muted">Checking access details…</p>}
-        {/* The portal may survive while the engine does not, leaving exactly one link and no
-            "no links" note to explain the missing admin entries. */}
         {!loading && view?.reachable === false && range.has_recorded_vms !== false && !!links.length && (
           <p className="mb-2 text-xs text-muted">The engine is not answering; its admin links open once it does.</p>
         )}

@@ -24,13 +24,13 @@ export function Cred({ user, password, label }) {
   const toast = useToast()
   if (!password) return null
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs">
       <span className="text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</span>
-      <span className="font-mono text-muted">{user}</span>
+      <span className="font-mono text-fg">{user}</span>
       <span className="break-all font-mono text-muted" aria-label={revealed ? undefined : `${label} password hidden`}>{revealed ? password : '••••••••••••'}</span>
-      <button type="button" className="rounded px-1 py-0.5 text-accent hover:underline" aria-label={`${revealed ? 'Hide' : 'Reveal'} ${label} password`}
+      <button type="button" className="rounded px-1.5 py-0.5 font-medium text-accent transition hover:bg-accent-soft" aria-label={`${revealed ? 'Hide' : 'Reveal'} ${label} password`}
         aria-pressed={revealed} onClick={() => setRevealed((value) => !value)}>{revealed ? 'Hide' : 'Reveal'}</button>
-      <button type="button" className="rounded px-1 py-0.5 text-accent hover:underline" aria-label={`Copy ${label} password`}
+      <button type="button" className="rounded px-1.5 py-0.5 font-medium text-accent transition hover:bg-accent-soft" aria-label={`Copy ${label} password`}
         onClick={async () => {
           if (await copyText(password)) toast('Password copied')
           else toast('Could not copy password. Reveal it and copy it manually.', 'error')

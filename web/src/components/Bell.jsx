@@ -11,7 +11,7 @@ const seenTs = () => {
   try { return Number(localStorage.getItem(SEEN_KEY)) || 0 } catch { return 0 }
 }
 const REQUEST_CLS = {
-  pending: 'bg-accent-soft text-accent', approved: 'bg-accent-soft text-accent',
+  pending: 'bg-warn-soft text-warn', approved: 'bg-accent-soft text-accent',
   done: 'bg-sunken text-muted', denied: 'bg-sunken text-faint', failed: 'bg-danger-soft text-danger',
 }
 
@@ -78,16 +78,21 @@ export default function Bell() {
     <div className="relative inline-flex" ref={box}>
       <button type="button" onClick={toggle} title="Reset requests from the teams"
         aria-label={`Reset requests${unread ? ` (${unread} new)` : ''}`} aria-expanded={open} aria-controls="reset-request-inbox"
-        className="relative flex h-10 w-10 items-center justify-center rounded-full bg-sunken text-muted shadow-inset transition hover:text-fg">
-        <Icon name="bell" className="h-5 w-5" />
-        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-on-accent">{unread}</span>}
+        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-surface text-muted shadow-sm transition hover:border-faint/50 hover:text-fg">
+        <Icon name="bell" className="h-4 w-4" />
+        {unread > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">{unread}</span>}
       </button>
-      {open && <aside id="reset-request-inbox" aria-label="Reset requests" className="panel absolute right-0 top-12 z-30 w-[min(26rem,calc(100vw-3rem))] p-4">
-        <h3 className="label !mb-3">Reset requests</h3>
+      {open && <aside id="reset-request-inbox" aria-label="Reset requests" className="panel absolute right-0 top-11 z-30 w-[min(26rem,calc(100vw-2rem))] p-4 shadow-lg">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="label !mb-0">Reset requests</h3>
+          {rows.some((r) => r.status === 'pending') && (
+            <span className="chip bg-warn-soft text-warn">{rows.filter((r) => r.status === 'pending').length} pending</span>
+          )}
+        </div>
         <ErrorBanner error={error} onRetry={reload} />
         {rangeError && <p className="mb-3 text-xs text-danger">Range links could not be refreshed. <button type="button" className="underline" onClick={reload}>Retry</button></p>}
-        {!rows.length ? <p className="text-sm text-faint">{error ? 'Requests are unavailable.' : 'No team has asked for a reset yet.'}</p> : (
-          <ul className="max-h-[60vh] space-y-2 overflow-auto">
+        {!rows.length ? <p className="py-2 text-sm text-faint">{error ? 'Requests are unavailable.' : 'No team has asked for a reset yet.'}</p> : (
+          <ul className="max-h-[60vh] space-y-2 overflow-auto overscroll-contain">
             {rows.slice(0, 20).map((request) => {
               const range = byWorkspace.get(request.range_key)
               const stableId = range?.comp_id === request.comp_id ? range.id : null
@@ -96,7 +101,7 @@ export default function Bell() {
               const rangeBusy = !!range && (range.settled === false
                 || !!range.deploying || !!range.tearing_down)
               return (
-                <li key={request.id} className="rounded-xl bg-sunken px-3 py-2.5 text-sm shadow-inset">
+                <li key={request.id} className="rounded-xl border border-line bg-sunken/50 px-3 py-2.5 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-semibold">{request.team}</span>
                     <span className="font-mono text-xs text-muted">{request.box}</span>

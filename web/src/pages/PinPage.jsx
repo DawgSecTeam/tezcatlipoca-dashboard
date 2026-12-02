@@ -45,7 +45,7 @@ function CatalogInfo({ entry }) {
           <button className="flex items-center gap-1 text-xs font-semibold text-accent hover:underline" onClick={() => setShowScript(!showScript)}>
             <Icon name="chevron" className={`h-3 w-3 transition ${showScript ? 'rotate-90' : ''}`} />{showScript ? 'Hide' : 'Show'} script
           </button>
-          {showScript && <pre className="mt-2 max-h-72 overflow-auto rounded-2xl bg-sunken p-3 font-mono text-[11px] leading-relaxed text-fg shadow-inset">{entry.script}</pre>}
+          {showScript && <pre className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-sunken/70 p-3 font-mono text-[11px] leading-relaxed text-fg">{entry.script}</pre>}
         </div>
       )}
     </div>
@@ -124,19 +124,19 @@ function PinDetail({ kind, pin, boxName, onSave, onRemove }) {
       </div>
       <div className="flex-1 space-y-7 overflow-auto px-7 pb-6">
         {entry ? <CatalogInfo entry={entry} /> : entryErr
-          ? <p className="rounded-2xl bg-sunken p-3 text-xs text-muted shadow-inset">{/^score\//.test(pin.name) ? 'A native service scored without a plant (score/<slice> pin): nothing is installed, the engine just checks the port.' : `Couldn't load catalog details: ${entryErr.message}`}</p>
+          ? <p className="rounded-xl border border-line bg-sunken/60 p-3 text-xs text-muted">{/^score\//.test(pin.name) ? 'A native service scored without a plant (score/<slice> pin): nothing is installed, the engine just checks the port.' : `Couldn't load catalog details: ${entryErr.message}`}</p>
           : <Spinner />}
 
         {kind === 'services' && (
-          <section className="space-y-4 border-t-2 border-line pt-6">
+          <section className="space-y-4 border-t border-line pt-5">
             <div>
-              <h3 className="display text-lg">Scoring</h3>
+              <h3 className="text-sm font-semibold">Scoring</h3>
               <p className="text-xs text-faint">How the engine checks this service each round.</p>
             </div>
-            <div className="flex w-fit gap-1 rounded-full bg-sunken p-1 shadow-inset" role="radiogroup" aria-label="Plant and score">
+            <div className="flex w-fit gap-0.5 rounded-lg border border-line bg-sunken/60 p-0.5" role="radiogroup" aria-label="Plant and score">
               {MODES.map(([m, label]) => (
                 <button key={m} role="radio" aria-checked={mode === m} onClick={() => setDraft({ ...draft, score_only: m === 'score_only', plant_only: m === 'plant_only' })}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${mode === m ? 'bg-bg text-fg shadow-tile' : 'text-muted hover:text-fg'}`}>{label}</button>
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${mode === m ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>{label}</button>
               ))}
             </div>
             {mode !== 'plant_only' && (
@@ -149,7 +149,7 @@ function PinDetail({ kind, pin, boxName, onSave, onRemove }) {
           </section>
         )}
 
-        <section className="space-y-4 border-t-2 border-line pt-6">
+        <section className="space-y-4 border-t border-line pt-5">
           <div>
             <h3 className="display text-lg">Environment variables</h3>
             <p className="text-xs text-faint">Passed to the nakon script when it runs on the box.</p>
@@ -321,33 +321,36 @@ export default function PinPage({ kind }) {
   }
 
   return (
-    <div className="flex h-full gap-8">
-      <section className="panel rise flex w-96 shrink-0 flex-col">
-        <div className="px-6 pt-6 pb-4">
-          <Link to={`/c/${comp.id}/boxes/${box.name}?tab=${kind}`} className="flex items-center gap-1 font-mono text-xs text-faint transition hover:text-accent">
+    <div className="flex min-h-[calc(100vh-5rem)] flex-col gap-5 lg:h-[calc(100vh-3.5rem)] lg:flex-row">
+      <section className="panel rise flex w-full shrink-0 flex-col lg:w-88">
+        <div className="border-b border-line px-5 py-4">
+          <Link to={`/c/${comp.id}/boxes/${box.name}?tab=${kind}`} className="inline-flex items-center gap-1 font-mono text-xs text-faint transition hover:text-accent">
             <Icon name="back" className="h-3 w-3" />{box.name}
           </Link>
           <div className="mt-1 flex items-baseline justify-between">
-            <h1 className="display text-3xl">{META[kind].label}</h1>
-            <span className="text-sm tabular-nums text-faint">{pins.length}</span>
+            <h1 className="display text-2xl">{META[kind].label}</h1>
+            <span className="text-xs font-medium tabular-nums text-faint">{pins.length}</span>
           </div>
+          <div className="mt-3"><SearchInput inputRef={searchRef} value={q} onChange={setQ} placeholder={`Filter ${META[kind].label.toLowerCase()}…`} hotkey="/" /></div>
         </div>
-        <div className="px-6 pb-4"><SearchInput inputRef={searchRef} value={q} onChange={setQ} placeholder={`Filter ${META[kind].label.toLowerCase()}`} hotkey="/" /></div>
-        <div className="px-6"><ErrorBanner error={err} onClose={() => setErr(null)} /></div>
-        <ul className="min-h-0 flex-1 space-y-3 overflow-auto px-6 py-1">
+        <div className="px-5 pt-2"><ErrorBanner error={err} onClose={() => setErr(null)} /></div>
+        <ul className="min-h-0 flex-1 space-y-1.5 overflow-auto overscroll-contain p-3">
           {pins.length === 0 && <li><EmptyState icon={META[kind].icon} title={`No ${META[kind].label.toLowerCase()} yet`}>Use <b>Add</b> below to browse the catalog.</EmptyState></li>}
           {pins.length > 0 && shown.length === 0 && <li className="py-6 text-center text-sm text-faint">Nothing matches “{q}”.</li>}
           {shown.map(([p, i]) => {
             const miss = missingVars(p, catalog[p.name])
+            const active = sel === i && !adding
             return (
               <li key={i}>
                 <button onClick={() => setParams({ sel: String(i) })}
-                  className={`tile tile-hover w-full px-4 py-2.5 text-left ${sel === i && !adding ? 'hatched !border-accent' : ''}`}>
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    active ? 'border-accent/40 bg-accent-soft' : 'border-transparent hover:border-line hover:bg-sunken/50'
+                  }`}>
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate font-mono text-sm">{p.name}</span>
-                    {miss.length > 0 && <span className="flex items-center gap-1 text-[11px] font-semibold text-lin" title={`Missing ${miss.join(', ')}`}><Icon name="warn" className="h-3.5 w-3.5" />needs vars</span>}
+                    <span className={`min-w-0 flex-1 truncate font-mono text-xs font-medium ${active ? 'text-accent' : 'text-fg'}`}>{p.name}</span>
+                    {miss.length > 0 && <span className="flex items-center gap-1 text-[11px] font-semibold text-warn" title={`Missing ${miss.join(', ')}`}><Icon name="warn" className="h-3.5 w-3.5" />needs vars</span>}
                   </div>
-                  <div className="text-xs text-faint">
+                  <div className="mt-0.5 text-[11px] text-faint">
                     {[p.display && `${p.display}${p.port ? `:${p.port}` : ''}`, p.score_only && 'score only', p.plant_only && 'plant only', p.vars && `${Object.keys(p.vars).length} var${Object.keys(p.vars).length === 1 ? '' : 's'}`].filter(Boolean).join(' · ') || ' '}
                   </div>
                 </button>
@@ -355,8 +358,8 @@ export default function PinPage({ kind }) {
             )
           })}
         </ul>
-        <div className="p-6">
-          <Button className="w-full !py-2.5" variant={adding ? 'default' : 'primary'} onClick={() => setParams({ add: '1' })} disabled={adding}>
+        <div className="border-t border-line p-4">
+          <Button className="w-full !py-2" variant={adding ? 'default' : 'primary'} onClick={() => setParams({ add: '1' })} disabled={adding}>
             <Icon name="plus" />{adding ? 'Pick from the catalog →' : `Add ${META[kind].one}`}
           </Button>
         </div>

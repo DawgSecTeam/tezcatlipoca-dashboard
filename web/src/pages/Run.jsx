@@ -276,6 +276,7 @@ export default function Run() {
   const [newRun, setNewRun] = useState(false)
   const [resetBox, setResetBox] = useState(null) // null = closed, {} | {team} = prefill
   const [diagnosis, setDiagnosis] = useState(null)
+  const [timelineOpen, setTimelineOpen] = useState(true)
   // A jump target for the Output panel: a new object on every click so LogView re-scrolls
   // even when the same line is asked for twice.
   const [focus, setFocus] = useState(null)
@@ -420,8 +421,6 @@ export default function Run() {
           </Link>
           <span className="chip shrink-0 bg-sunken px-2.5 py-1 font-mono text-muted">{ACTION_LABEL[run.action] || run.action}</span>
           <StatePill state={run.state} />
-          {/* The verdict is the rehearsal's outcome; the process exit code is not. A scrim
-              that scored 0 used to read `succeeded` here and nowhere else on the page. */}
           {run.verdict && (
             <span
               className={`chip shrink-0 px-2.5 py-1 ${run.verdict === 'GREEN'
@@ -466,37 +465,35 @@ export default function Run() {
             rangeKey={range?.key || run.params?.comp_dir || run.params?._destroy_comp_dir || (run.run_dir ? `${run.run_dir}/comp` : '')}
             compId={range?.comp_id || run.comp_id} engineRef={range?.engine_ref || run.engine_ref}
             recorded={range?.has_recorded_vms} onSubmitted={reload} show={['succeeded', 'failed', 'cancelled'].includes(run.state)} />
-          <Card className="p-6">
+          <Card className="p-5">
             <h2 className="label !mb-3">General</h2>
-            <div className="min-h-[5.5rem]">
+            <div className="min-h-[4.5rem]">
               <StageStrip action={run.action} stage={run.stage} state={run.state} endedAt={run.ended_at}
                 stageEvents={events.filter((e) => e.kind === 'stage')} />
             </div>
-            <div className="mt-5 grid gap-x-10 gap-y-5 md:grid-cols-2">
+            <div className="mt-5 grid gap-6 rounded-xl border border-line bg-sunken/35 p-4 md:grid-cols-3">
               <FactGroup title="From this run">
                 <FactList facts={runFacts} />
               </FactGroup>
-              <div className="space-y-5">
-                <FactGroup title="From the range">
-                  <FactList facts={rangeFacts} />
-                </FactGroup>
-                <FactGroup title="From the competition">
-                  <FactList facts={compFacts} />
-                </FactGroup>
-              </div>
+              <FactGroup title="From the range">
+                <FactList facts={rangeFacts} />
+              </FactGroup>
+              <FactGroup title="From the competition">
+                <FactList facts={compFacts} />
+              </FactGroup>
             </div>
-            <CopyPath path={run.run_dir} />
+            <div className="mt-3"><CopyPath path={run.run_dir} /></div>
             {range?.state === 'teardown_failed' && (
-              <div className="mt-4 rounded-2xl bg-danger-soft px-4 py-2.5 text-xs text-danger">
+              <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-xs text-danger">
                 Range teardown failed: the estate's own machines are gone but a VM survives
                 {teardown?.red01_done === false && ' — red01 is still up, holding the LLM key'}.
                 {teardown?.run_id && <> The newest destroy run <Link className="underline" to={`/c/${run.comp_id}/runs/${teardown.run_id}`}>{teardown.run_id}</Link> has its log.</>}
               </div>
             )}
             {run.error && (
-              <div className="mt-4 rounded-2xl bg-danger-soft px-4 py-2.5 text-xs text-danger">{String(run.error)}</div>
+              <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-xs text-danger">{String(run.error)}</div>
             )}
-            <div className="mt-6 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
               <Button onClick={() => submit({ action: 'verify' })} disabled={rangeActionsBlocked}
                 title={rangeBlockedReason}>
                 <Icon name="check" />Verify
@@ -515,20 +512,27 @@ export default function Run() {
             </div>
           </Card>
 
-          <div className="grid gap-6 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
-            <Card className="p-6">
-              <h2 className="label !mb-3">Timeline</h2>
-              <div className="max-h-[52vh] overflow-auto pr-1">
-                <Timeline events={events} start={run.started_at || run.created_at} />
-              </div>
-            </Card>
-            <Card className="p-6" id="run-output">
-              <div className="mb-3 flex items-baseline justify-between gap-2">
-                <h2 className="label !mb-0">Output</h2>
-                <span className="text-[11px] text-faint">this run's engine log</span>
+          <div className={`grid gap-5 ${timelineOpen ? 'xl:grid-cols-[minmax(0,1fr)_320px]' : ''}`}>
+            <Card className="p-5" id="run-output">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-baseline gap-2.5">
+                  <h2 className="label !mb-0">Output</h2>
+                  <span className="text-[11px] text-faint">this run's engine log</span>
+                </div>
+                <Button variant="ghost" className="!py-1 text-xs text-muted" onClick={() => setTimelineOpen((o) => !o)}>
+                  {timelineOpen ? 'Hide timeline' : `Show timeline (${events.length})`}
+                </Button>
               </div>
               <Output log={log} focus={focus} />
             </Card>
+            {timelineOpen && (
+              <Card className="p-5">
+                <h2 className="label !mb-3">Timeline <span className="ml-1 font-normal text-faint">{events.length}</span></h2>
+                <div className="max-h-[54vh] overflow-auto overscroll-contain pr-1">
+                  <Timeline events={events} start={run.started_at || run.created_at} />
+                </div>
+              </Card>
+            )}
           </div>
         </>
       )}

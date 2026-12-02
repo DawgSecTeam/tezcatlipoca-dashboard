@@ -49,26 +49,26 @@ export default function MarkdownEditor({ value, onChange, minHeight = 420, place
   }
 
   const tab = (m, label) => (
-    <button onClick={() => setMode(m)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${mode === m ? 'bg-bg text-fg shadow-tile' : 'text-muted hover:text-fg'}`}>{label}</button>
+    <button onClick={() => setMode(m)} className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${mode === m ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>{label}</button>
   )
   return (
     <div className="panel overflow-hidden">
-      <div className="flex items-center gap-3 px-4 pt-3 pb-2">
-        <div className="flex gap-1 rounded-full bg-sunken p-1 shadow-inset">{tab('edit', 'Write')}{tab('split', 'Split')}{tab('preview', 'Preview')}</div>
+      <div className="flex flex-wrap items-center gap-3 border-b border-line bg-sunken/30 px-4 py-2.5">
+        <div className="flex gap-0.5 rounded-lg border border-line bg-sunken/60 p-0.5">{tab('edit', 'Write')}{tab('split', 'Split')}{tab('preview', 'Preview')}</div>
         {mode !== 'preview' && (
           <div className="flex items-center gap-0.5" role="toolbar" aria-label="Formatting">
             {TOOLS.map(([glyph, label, fn, cls = '', key]) => (
               <button key={label} onClick={() => apply(fn)} title={key ? `${label} (Ctrl/⌘ ${key.toUpperCase()})` : label} aria-label={label}
-                className={`grid h-7 min-w-7 place-items-center rounded-lg px-1.5 text-xs text-muted transition hover:bg-sunken hover:text-fg ${cls}`}>{glyph}</button>
+                className={`grid h-7 min-w-7 place-items-center rounded-md px-1.5 text-xs text-muted transition hover:bg-sunken hover:text-fg ${cls}`}>{glyph}</button>
             ))}
           </div>
         )}
         <span className="ml-auto text-[11px] tabular-nums text-faint">{words} word{words === 1 ? '' : 's'}</span>
       </div>
-      <div className={`grid gap-3 px-3 pb-3 ${mode === 'split' ? 'grid-cols-2' : 'grid-cols-1'}`} style={{ minHeight }}>
+      <div className={`grid gap-0 ${mode === 'split' ? 'grid-cols-1 divide-y divide-line md:grid-cols-2 md:divide-x md:divide-y-0' : 'grid-cols-1'}`} style={{ minHeight }}>
         {mode !== 'preview' && (
           <textarea ref={ta} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} spellCheck placeholder={placeholder}
-            className="h-full w-full resize-none rounded-2xl bg-sunken p-5 font-mono text-[13px] leading-relaxed text-fg shadow-inset placeholder:text-faint focus:outline-none" style={{ minHeight }} />
+            className="h-full w-full resize-none bg-sunken/35 p-5 font-mono text-[13px] leading-relaxed text-fg placeholder:text-faint focus:bg-surface focus:outline-none" style={{ minHeight }} />
         )}
         {mode !== 'edit' && (
           <div className="prose prose-sm max-w-none overflow-auto p-5 dark:prose-invert prose-headings:font-[family-name:var(--font-display)] prose-headings:font-semibold prose-a:text-accent"

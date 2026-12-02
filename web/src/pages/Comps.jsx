@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
 import TopNav from '../components/Nav'
-import { Button, ErrorBanner, Field, Modal, SearchInput, inputCls } from '../components/ui'
-import { DifficultyMeter, EmptyState, Icon, timeAgo, useSlashFocus } from '../components/kit'
+import { Button, Card, ErrorBanner, Field, Modal, SearchInput, inputCls } from '../components/ui'
+import { DifficultyMeter, EmptyState, Icon, PageHeader, timeAgo, useSlashFocus } from '../components/kit'
 
 const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
 
@@ -38,7 +38,7 @@ function NewCompModal({ open, onClose }) {
         <Field label={`Difficulty · ${form.difficulty}/10`}>
           <input type="range" min="1" max="10" value={form.difficulty} onChange={set('difficulty')} className="w-full accent-[var(--accent)]" />
         </Field>
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex justify-end gap-2.5 pt-2">
           <Button type="button" onClick={onClose}>Cancel</Button>
           <Button variant="primary"><Icon name="plus" />Create competition</Button>
         </div>
@@ -49,9 +49,9 @@ function NewCompModal({ open, onClose }) {
 
 function Stat({ icon, n, label }) {
   return (
-    <span className="flex items-center gap-1.5" title={`${n} ${label}`}>
+    <span className="inline-flex items-center gap-1" title={`${n} ${label}`}>
       <Icon name={icon} className="h-3.5 w-3.5 text-faint" />
-      <span className="font-semibold tabular-nums">{n}</span>
+      <span className="font-semibold tabular-nums text-fg">{n}</span>
       <span className="text-faint">{label}</span>
     </span>
   )
@@ -62,20 +62,19 @@ export default function Comps() {
   const [ranges, setRanges] = useState([])
   const [err, setErr] = useState(null)
   const [q, setQ] = useState('')
+  const [onlyLive, setOnlyLive] = useState(false)
   const [sort, setSort] = useState('recent')
   const [creating, setCreating] = useState(false)
   const searchRef = useRef()
   useSlashFocus(searchRef)
   useEffect(() => { api.comps().then(setComps).catch(setErr) }, [])
-  // Which competitions currently have a range on the board — the card grid otherwise gives
-  // no way to tell a deployed comp from a dormant one without visiting each page.
   useEffect(() => { api.ranges().then(setRanges).catch(() => {}) }, [])
-  // Both lists fetched with whatever token existed at mount; a token saved from the dialog
-  // must refill them now (2026-11-06 audit).
   useEffect(() => onTokenChanged(() => {
     api.comps().then(setComps).catch(setErr)
     api.ranges().then(setRanges).catch(() => {})
   }), [])
+  useEffect(() => { document.title = 'Competitions · tezcatlipoca' }, [])
+
   const rangeState = useMemo(() => {
     const map = {}
     for (const r of ranges) {
@@ -85,76 +84,115 @@ export default function Comps() {
     return map
   }, [ranges])
 
-  const needle = q.toLowerCase()
-  const shown = (comps || [])
-    .filter((c) => `${c.name} ${c.id} ${c.scenario}`.toLowerCase().includes(needle))
-    .sort((a, b) => (sort === 'recent' ? b.modified - a.modified : a.name.localeCompare(b.name)))
+  const liveCount = useMemo(
+    () => (comps || []).filter((c) => !!rangeState[c.id]).length,
+    [comps, rangeState],
+  )
+
+  const needle = q.trim().toLowerCase()
+  const shown = useMemo(() => (comps || [])
+    .filter((c) => (!onlyLive || !!rangeState[c.id]) && `${c.name} ${c.id} ${c.scenario}`.toLowerCase().includes(needle))
+    .sort((a, b) => {
+      if (sort === 'live') {
+        const rank = (c) => (rangeState[c.id] === 'teardown_failed' ? 2 : rangeState[c.id] === 'up' ? 1 : 0)
+        const d = rank(b) - rank(a)
+        if (d) return d
+      }
+      return sort === 'name' ? a.name.localeCompare(b.name) : b.modified - a.modified
+    }), [comps, onlyLive, rangeState, needle, sort])
 
   return (
-    <div className="mx-auto max-w-6xl px-8 py-10">
+    <main className="page-shell">
       <TopNav actions={<Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New competition</Button>} />
 
-      <div className="rise rise-1 mb-10 text-center">
-        <h1 className="display break-words text-4xl sm:text-6xl">Competitions</h1>
-        <p className="mt-3 text-muted">
-          {comps ? `${comps.length} competition${comps.length === 1 ? '' : 's'}` : '…'} · author boxes, services and misconfigs, then deploy to Proxmox or Google Cloud
-        </p>
-      </div>
+      <PageHeader
+        title="Competitions"
+        sub={comps ? `${comps.length} competition${comps.length === 1 ? '' : 's'} · author boxes, services, misconfigs, and injects, then deploy to Proxmox or Google Cloud` : 'Loading definitions…'}
+      />
 
-      <div className="rise rise-2 mx-auto mb-12 flex max-w-2xl items-center gap-3">
-        <SearchInput inputRef={searchRef} value={q} onChange={setQ} placeholder="Search by name, folder or scenario" hotkey="/" className="flex-1" />
-        <div className="flex shrink-0 rounded-full bg-sunken p-1 shadow-inset">
-          {[['recent', 'Recent'], ['name', 'A–Z']].map(([k, l]) => (
-            <button key={k} onClick={() => setSort(k)} className={`rounded-full px-3 py-1 text-xs font-semibold transition ${sort === k ? 'bg-bg text-fg shadow-tile' : 'text-muted hover:text-fg'}`}>{l}</button>
-          ))}
+      <Card className="rise rise-1 mb-5 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button onClick={() => setOnlyLive(false)} aria-pressed={!onlyLive}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${!onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
+            All
+            {comps && <span className="rounded-full bg-sunken px-1.5 py-0.5 text-[10px] tabular-nums text-faint">{comps.length}</span>}
+          </button>
+          <button onClick={() => setOnlyLive(true)} aria-pressed={onlyLive}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
+            Range up
+            {comps && <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${liveCount ? 'bg-accent-soft text-accent' : 'bg-sunken text-faint'}`}>{liveCount}</span>}
+          </button>
+          <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
+          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-sunken/50 p-0.5">
+            {[['recent', 'Recent'], ['live', 'Live first'], ['name', 'A–Z']].map(([k, l]) => (
+              <button key={k} onClick={() => setSort(k)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${sort === k ? 'bg-surface font-semibold text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                {l}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+        <SearchInput inputRef={searchRef} value={q} onChange={setQ} placeholder="Search name, folder, or scenario…" hotkey="/" className="w-full sm:w-72" />
+      </Card>
 
       <ErrorBanner error={err} />
-      {!comps && !err && <div className="grid grid-cols-1 gap-8 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="panel h-48 animate-pulse opacity-60" />)}</div>}
+      {!comps && !err && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="panel h-44 animate-pulse bg-surface/70" />)}
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
-        {shown.map((c, i) => (
-          <Link key={c.id} to={`/c/${c.id}`} className={`panel rise group flex flex-col p-7 transition duration-200 hover:-translate-y-1 ${i < 4 ? `rise-${i + 1}` : ''}`}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <h2 className="display truncate text-2xl">{c.name}</h2>
-                  {rangeState[c.id] === 'up' && (
-                    <span className="chip shrink-0 bg-accent-soft px-2 py-0.5 text-accent" title="This competition has a range on the Active board">
-                      <span className="mr-1 h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />range up
-                    </span>
-                  )}
-                  {rangeState[c.id] === 'teardown_failed' && (
-                    <span className="chip shrink-0 bg-danger-soft px-2 py-0.5 text-danger" title="Its range's teardown failed — something survived the destroy">
-                      teardown failed
-                    </span>
-                  )}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {shown.map((c) => {
+          const st = rangeState[c.id]
+          const stripe = st === 'teardown_failed' ? 'border-t-[3px] border-t-danger' : st === 'up' ? 'border-t-[3px] border-t-accent' : ''
+          return (
+            <Link key={c.id} to={`/c/${c.id}`} className={`panel group flex flex-col p-5 transition duration-150 hover:border-accent/40 hover:shadow-md ${stripe}`}>
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <h2 className="display truncate text-xl group-hover:text-accent">{c.name}</h2>
+                    {st === 'up' && (
+                      <span className="chip shrink-0 bg-accent-soft px-2 py-0.5 text-accent" title="This competition has a range on the Active board">
+                        <span className="mr-1 h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />range up
+                      </span>
+                    )}
+                    {st === 'teardown_failed' && (
+                      <span className="chip shrink-0 bg-danger-soft px-2 py-0.5 text-danger" title="Its range's teardown failed — something survived the destroy">
+                        teardown failed
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-faint">
+                    <span className="font-mono">{c.id}</span> · edited {timeAgo(c.modified)}
+                  </p>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-faint"><span className="font-mono">{c.id}</span> · edited {timeAgo(c.modified)}</p>
+                <DifficultyMeter value={c.difficulty} />
               </div>
-              <DifficultyMeter value={c.difficulty} />
-            </div>
-            {c.scenario
-              ? <p className="mt-4 line-clamp-2 text-sm leading-relaxed text-muted">{c.scenario}</p>
-              : <p className="mt-4 text-sm italic text-faint">No scenario written yet.</p>}
-            <div className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-2 pt-6 text-xs">
-              <Stat icon="box" n={c.boxes} label={c.boxes === 1 ? 'box' : 'boxes'} />
-              <Stat icon="service" n={c.services} label="services" />
-              <Stat icon="shield" n={c.misconfigs} label="misconfigs" />
-              <Stat icon="injects" n={c.injects} label="injects" />
-              <Icon name="chevron" className="ml-auto h-4 w-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
-            </div>
-          </Link>
-        ))}
+              {c.scenario
+                ? <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-muted">{c.scenario}</p>
+                : <p className="mt-3 text-xs italic text-faint">No scenario written yet.</p>}
+              <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-3.5 text-xs">
+                <Stat icon="box" n={c.boxes} label={c.boxes === 1 ? 'box' : 'boxes'} />
+                <Stat icon="service" n={c.services} label="svc" />
+                <Stat icon="shield" n={c.misconfigs} label="misc" />
+                <Stat icon="injects" n={c.injects} label="inj" />
+                <Icon name="chevron" className="ml-auto h-3.5 w-3.5 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
+              </div>
+            </Link>
+          )
+        })}
       </div>
+
       {comps && !shown.length && (
-        <EmptyState icon="search" title={q ? `Nothing matches “${q}”` : 'No competitions yet'}
-          action={q ? <Button onClick={() => setQ('')}>Clear search</Button> : <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New competition</Button>}>
-          {q ? 'Try a folder name or a word from the scenario.' : 'Create one, or compile a packet with compile-packet.py.'}
-        </EmptyState>
+        <Card>
+          <EmptyState icon="search" title={q ? `Nothing matches “${q}”` : onlyLive ? 'No competitions with live ranges' : 'No competitions yet'}
+            action={(q || onlyLive) ? <Button onClick={() => { setQ(''); setOnlyLive(false) }}>Clear filters</Button> : <Button variant="primary" onClick={() => setCreating(true)}><Icon name="plus" />New competition</Button>}>
+            {q ? 'Try a folder name or a word from the scenario.' : onlyLive ? 'Deploy a competition from Live or its overview page.' : 'Create one, or compile a packet with compile-packet.py.'}
+          </EmptyState>
+        </Card>
       )}
       <NewCompModal open={creating} onClose={() => setCreating(false)} />
-    </div>
+    </main>
   )
 }

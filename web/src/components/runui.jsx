@@ -76,8 +76,8 @@ export function stageProgress(run) {
 const STATE_CLS = {
   queued: 'bg-sunken text-muted',
   running: 'bg-accent-soft text-accent',
-  pausing: 'bg-sunken text-accent',
-  paused: 'bg-accent-soft text-accent',
+  pausing: 'bg-warn-soft text-warn',
+  paused: 'bg-warn-soft text-warn',
   succeeded: 'bg-sunken text-muted',
   failed: 'bg-danger-soft text-danger',
   cancelled: 'bg-sunken text-faint',
@@ -336,7 +336,7 @@ export function RunLogModal({ open, onClose, title, log }) {
 export function LogTail({ text, height = '8rem' }) {
   const pre = useRef()
   useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight }, [text])
-  return <pre ref={pre} style={{ height }} className="overflow-auto rounded-2xl bg-sunken p-3 font-mono text-[11px] leading-relaxed text-fg shadow-inset">{stripEsc(text) || ' '}</pre>
+  return <pre ref={pre} style={{ height }} className="overflow-auto overscroll-contain rounded-xl border border-line bg-sunken/70 p-3 font-mono text-[11px] leading-relaxed text-fg">{stripEsc(text) || ' '}</pre>
 }
 
 // ── live events: SSE with an offset-polling fallback ───────────────────────────────────────
@@ -550,16 +550,16 @@ export function ArtifactPreview({ runId, file, onClose, onDownload }) {
       {!file ? null : !state ? <div className="flex justify-center p-8"><Spinner /></div> : (
         <>
           {state.kind === 'md' && (
-            <div className="prose prose-sm max-h-[60vh] max-w-none overflow-auto rounded-2xl bg-sunken p-5 text-fg shadow-inset dark:prose-invert prose-headings:font-[family-name:var(--font-display)] prose-headings:font-semibold prose-a:text-accent"
+            <div className="prose prose-sm max-h-[60vh] max-w-none overflow-auto rounded-xl border border-line bg-sunken/50 p-5 text-fg dark:prose-invert prose-headings:font-[family-name:var(--font-display)] prose-headings:font-semibold prose-a:text-accent"
               dangerouslySetInnerHTML={{ __html: marked.parse(state.text) }} />
           )}
           {state.kind === 'json' && (
-            <pre className="max-h-[60vh] overflow-auto rounded-2xl bg-sunken p-4 font-mono text-xs leading-relaxed text-fg shadow-inset">
+            <pre className="max-h-[60vh] overflow-auto rounded-xl border border-line bg-sunken/60 p-4 font-mono text-xs leading-relaxed text-fg">
               {(() => { try { return JSON.stringify(JSON.parse(state.text), null, 2) } catch { return state.text } })()}
             </pre>
           )}
           {state.kind === 'text' && (
-            <pre className="max-h-[60vh] overflow-auto rounded-2xl bg-sunken p-4 font-mono text-xs leading-relaxed text-fg shadow-inset">{state.text}</pre>
+            <pre className="max-h-[60vh] overflow-auto rounded-xl border border-line bg-sunken/60 p-4 font-mono text-xs leading-relaxed text-fg">{state.text}</pre>
           )}
           {state.kind === 'binary' && (
             <p className="text-sm text-muted">This file is too large or not text to preview here{onDownload && <> — use the download button below</>}.</p>
@@ -684,15 +684,15 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
             </Field>
             {detail && <p className="-mt-2 text-xs text-muted">{boxes.length} boxes per team — {boxes.map((b) => b.name).join(', ')}</p>}
             <Field label="Teams"><Stepper value={form.teams} onChange={(v) => setForm({ ...form, teams: v })} /></Field>
-            <label className="flex items-start gap-3 rounded-xl bg-sunken px-3 py-2.5 text-sm shadow-inset">
-              <input type="checkbox" className="mt-0.5" checked={form.start_after_deploy}
+            <label className="flex items-start gap-3 rounded-lg border border-line bg-sunken/50 px-3 py-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 accent-[var(--accent)]" checked={form.start_after_deploy}
                 onChange={(e) => setForm({ ...form, start_after_deploy: e.target.checked })} />
               <span>Start scoring right after the deploy
                 <span className="block text-xs text-faint">Off (default) leaves the clock unstarted — start it from the range page when ready.</span>
               </span>
             </label>
             {detail && (
-              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-sunken p-3 text-center shadow-inset">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-line bg-sunken/50 p-3 text-center">
                 <div title={`${teams} × ${boxes.length} boxes, + engine`}><div className="text-lg font-semibold tabular-nums">{teams * boxes.length}</div><div className="text-[10px] font-semibold uppercase tracking-wider text-faint">VMs</div></div>
                 <div title="Team boxes only"><div className="text-lg font-semibold tabular-nums">{fmtMem(teams * sum('memory_mb'))}</div><div className="text-[10px] font-semibold uppercase tracking-wider text-faint">RAM</div></div>
                 <div><div className="text-lg font-semibold tabular-nums">{teams * sum('cpu')}</div><div className="text-[10px] font-semibold uppercase tracking-wider text-faint">vCPU</div></div>
@@ -734,7 +734,7 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
             {isGcp ? (
               <div>
                 <span className="label">GCP target</span>
-                <div className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+                <div className="flex items-center gap-3 rounded-lg border border-line bg-sunken/50 px-3 py-2 text-sm">
                   {gcpTarget ? <>
                     <span className="font-mono">{gcpTarget.name}</span>
                     <span className="font-mono text-[11px] text-faint">{gcpTarget.project}/{gcpTarget.zone}</span>
@@ -747,7 +747,7 @@ function DeployRangeModal({ open, onClose, comps, initial = {}, onSubmitted }) {
               <div className="space-y-2">
                 {!proxmoxNodes.length && <p className="text-xs text-faint">The node catalog is empty — add hosts on a competition page; this deploy then uses the service .env node.</p>}
                 {proxmoxNodes.map((n) => (
-                  <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+                  <label key={n.name} className="flex items-center gap-3 rounded-lg border border-line bg-sunken/50 px-3 py-2 text-sm">
                     <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
                     <span className="font-mono">{n.name}</span>
                     {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
@@ -922,7 +922,7 @@ export function ResetBoxModal({ open, onClose, run, range, initial = {}, teams, 
   const teamOpts = teamChoices(run, teams)
   const Chip = ({ k, v, label }) => (
     <button type="button" onClick={() => toggle(k, v)}
-      className={`chip px-2.5 py-1 font-mono text-xs transition ${picked(k).includes(v) ? 'bg-accent-soft text-accent' : 'bg-sunken text-muted hover:text-fg'}`}>
+      className={`chip border px-2.5 py-1 font-mono text-xs transition ${picked(k).includes(v) ? 'border-accent/40 bg-accent-soft text-accent' : 'border-line bg-surface text-muted hover:text-fg'}`}>
       {label || v}
     </button>
   )
@@ -933,7 +933,7 @@ export function ResetBoxModal({ open, onClose, run, range, initial = {}, teams, 
         <Field label="Boxes" hint={picked('box').length ? `--boxes ${form.box}`
           : picked('team').length ? 'None picked — every box of the selected teams is reset.'
             : 'None picked — pick a box and/or a team to scope the reset.'}>
-          <div className="flex flex-wrap gap-2 rounded-2xl bg-sunken p-3 shadow-inset">
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-sunken/50 p-2.5">
             {boxNames.map((n) => <Chip key={n} k="box" v={n} />)}
             {!boxNames.length && <span className="text-xs text-faint">No boxes available in this inventory.</span>}
           </div>
@@ -941,7 +941,7 @@ export function ResetBoxModal({ open, onClose, run, range, initial = {}, teams, 
         <Field label="Teams" hint={picked('team').length ? `--teams ${form.team}`
           : picked('box').length ? 'None picked — the picked boxes are reset for every team.'
             : 'None picked — pick at least one box or team.'}>
-          <div className="flex flex-wrap gap-2 rounded-2xl bg-sunken p-3 shadow-inset">
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-line bg-sunken/50 p-2.5">
             {teamOpts.map((t) => <Chip key={t.value} k="team" v={t.value} label={t.label} />)}
             {!teamOpts.length && (
               <input className={`${inputCls} font-mono`} value={form.team} onChange={set('team')} placeholder="e.g. 2 or team2,team3" />

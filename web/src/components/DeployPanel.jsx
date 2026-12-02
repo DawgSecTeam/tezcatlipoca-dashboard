@@ -17,10 +17,10 @@ function Footprint({ comp, teams }) {
     ['vCPU', `${n * sum('cpu')}`, ''],
   ]
   return (
-    <div className="grid grid-cols-3 gap-2 rounded-2xl bg-sunken p-3 shadow-inset">
+    <div className="grid grid-cols-3 gap-2 rounded-xl border border-line bg-sunken/50 p-2.5">
       {rows.map(([k, v, hint]) => (
         <div key={k} title={hint} className="text-center">
-          <div className="text-lg font-semibold tabular-nums">{v}</div>
+          <div className="text-base font-semibold tabular-nums">{v}</div>
           <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{k}</div>
         </div>
       ))}
@@ -183,141 +183,141 @@ export default function DeployPanel({ comp }) {
   }
 
   return (
-    <Card className="rise rise-2 p-6">
-      <div className="mb-5 flex items-center justify-between">
-        <h2 className="display text-2xl">Deploy</h2>
-        {comp.deployed && <span className="chip bg-accent-soft px-2.5 py-1 text-accent" title="An estate state document exists for this competition"><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent" />has a deploy</span>}
+    <Card className="rise rise-2 p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 className="text-base font-semibold">Deploy</h2>
+        {comp.deployed && <span className="chip bg-accent-soft px-2.5 py-0.5 text-accent" title="An estate state document exists for this competition"><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent" />has a deploy</span>}
       </div>
       <ErrorBanner error={err} onClose={() => setErr(null)} />
-      <div className="space-y-5">
-        {/* The engine preflight is the real collision authority, but a second deploy while
-            one is running deserves a visible heads-up before the operator burns a build. */}
+      <div className="space-y-4">
         {(() => {
-          // A held deploy is still in flight and still owns the workspace/engine lock; only
-          // counting running/queued made the collision warning vanish exactly when the
-          // operator parked a build.
           const busy = runs.find((r) => ['running', 'queued', 'pausing', 'paused'].includes(r.state))
           const held = busy && (busy.state === 'pausing' || busy.state === 'paused')
           return busy ? (
-            <div className="rounded-2xl bg-accent-soft px-4 py-2.5 text-xs text-accent">
+            <div className="rounded-xl border border-accent/25 bg-accent-soft px-3.5 py-2.5 text-xs text-accent">
               <span className="font-semibold">{ACTION_LABEL[busy.action] || busy.action}</span> is {held ? 'held' : 'running now'}
               ({busy.id}, {agoMs(busy.started_at || busy.created_at)}) —
               a second concurrent run may collide on the engine.{' '}
-              <Link to={`/c/${comp.id}/runs/${busy.id}`} className="underline">Open it</Link>.
+              <Link to={`/c/${comp.id}/runs/${busy.id}`} className="font-semibold underline">Open it</Link>.
             </div>
           ) : null
         })()}
-        <Field label="Engine ref" hint="The tezcatlipoca ref the run pins (branch, SHA or tag). Empty uses the service's own pin — main, the integration branch.">
-          <input className={`${inputCls} font-mono`} value={form.engine_ref} onChange={set('engine_ref')} placeholder="main" />
-        </Field>
-        <Field label="Teams"><Stepper value={form.teams} onChange={(v) => setForm({ ...form, teams: v })} /></Field>
-        <Field label="Competition start" hint="Off (default): the deploy leaves the engine paused and the clock unstarted — start it from the run page when the range is ready. On: the old one-shot deploy that starts scoring immediately.">
-          <label className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
-            <input type="checkbox" checked={form.start_after_deploy}
-              onChange={(e) => setForm({ ...form, start_after_deploy: e.target.checked })} />
-            Start the competition right after deploying
-          </label>
-        </Field>
-        {/* The failed-deploy trap (2026-11-06): a deploy that dies mid-build keeps its
-            engine VM and bridge, and every later deploy then collides on them. There is
-            no switch here any more (boss directive 2026-11-08): the runner submits the
-            reclaiming destroy automatically the moment a deploy fails. Cancelling stays
-            the operator's own hand on the wheel — a cancelled deploy never reclaims. */}
-        <p className="text-xs text-faint">A failed deploy automatically submits its reclaiming destroy — those leftover VMs would collide with every retry. Cancel a deploy instead if you want to keep the half-built range for inspection.</p>
-        <Footprint comp={comp} teams={form.teams} />
-        {gcpTarget && (
-          <Field label="Platform" hint="Where this range runs. A GCP range takes its zone and service-account key from the catalog's gcp target and no node list; a follow-up action follows the platform the range already recorded.">
-            <div className="flex gap-2">
-              <Button type="button" variant={isGcp ? undefined : 'primary'}
-                onClick={() => setForm({ ...form, platform: 'proxmox' })}>Proxmox</Button>
-              <Button type="button" variant={isGcp ? 'primary' : undefined}
-                onClick={() => setForm({ ...form, platform: 'gcp', nodes: [], scoring_vmid: '',
-                                         engine_node: '', team_node: '', engine_mgmt_ip: '' })}>Google Cloud</Button>
+
+        <div className="flex items-end justify-between gap-3">
+          <Field label="Teams"><Stepper value={form.teams} onChange={(v) => setForm({ ...form, teams: v })} /></Field>
+          {gcpTarget && (
+            <div className="flex rounded-lg border border-line bg-sunken/50 p-0.5">
+              <button type="button" onClick={() => setForm({ ...form, platform: 'proxmox' })}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${!isGcp ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                Proxmox
+              </button>
+              <button type="button" onClick={() => setForm({ ...form, platform: 'gcp', nodes: [], scoring_vmid: '', engine_node: '', team_node: '', engine_mgmt_ip: '' })}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${isGcp ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                GCP
+              </button>
             </div>
-          </Field>
-        )}
+          )}
+        </div>
+
+        <Footprint comp={comp} teams={form.teams} />
+
         {isGcp ? (
-          <Field label="GCP target" hint="Project and zone come from the dashboard's catalog. The service-account key is materialized per run and never written into a worktree.">
-            <div className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 text-sm shadow-inset">
+          <Field label="GCP target" hint="Project and zone come from the dashboard's catalog. The service-account key is materialized per run.">
+            <div className="flex items-center gap-2.5 rounded-lg border border-line bg-sunken/50 px-3 py-2 text-sm">
               {gcpTarget ? <>
-                <span className="font-mono">{gcpTarget.name}</span>
+                <span className="font-mono text-xs">{gcpTarget.name}</span>
                 <span className="font-mono text-[11px] text-faint">{gcpTarget.project}/{gcpTarget.zone}</span>
                 {!gcpTarget.has_credentials && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no key</span>}
-              </> : <span className="text-danger">No gcp target in the node catalog — add one under Nodes…</span>}
+              </> : <span className="text-xs text-danger">No gcp target in the node catalog — add one under Nodes…</span>}
             </div>
           </Field>
         ) : (
-          <>
-            <Field label="Proxmox nodes"
-              hint={selected.length ? 'The pinned engine node hosts the engine; teams fill the selected nodes.' : 'Nothing selected — the run falls back to the service .env (single node).'}>
-              <div className="space-y-2">
-                {catalog.length === 0 && <p className="text-xs text-faint">The node catalog is empty — add the hosts this dashboard may deploy to.</p>}
-                {catalog.map((n) => (
-                  <label key={n.name} className="flex items-center gap-3 rounded-xl bg-sunken px-3 py-2 shadow-inset">
-                    <input type="checkbox" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
-                    <span className="font-mono text-sm">{n.name}</span>
-                    {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
-                    <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
-                  </label>
-                ))}
-                <Button type="button" onClick={() => { setDraft(allNodes.map((n) => ({ ...n, token: '', credentials: '' }))); setEditing(true) }}>
-                  <Icon name="net" />Nodes…
+          <Field label="Proxmox nodes"
+            hint={selected.length ? 'Pinned engine node hosts the engine; teams fill selected nodes.' : 'Nothing selected — falls back to service .env (single node).'}>
+            <div className="space-y-1.5">
+              {catalog.length === 0 && <p className="text-xs text-faint">Node catalog is empty — add hosts this dashboard may deploy to.</p>}
+              {catalog.map((n) => (
+                <label key={n.name} className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-sunken/40 px-3 py-1.5 transition hover:border-faint/50">
+                  <input type="checkbox" className="accent-[var(--accent)]" checked={form.nodes.includes(n.name)} onChange={() => toggleNode(n.name)} />
+                  <span className="font-mono text-xs font-medium">{n.name}</span>
+                  {!n.has_token && <span className="chip bg-danger-soft px-2 py-0.5 text-danger">no token</span>}
+                  <span className="ml-auto font-mono text-[11px] text-faint">{n.node}/{n.datastore}</span>
+                </label>
+              ))}
+              <div className="flex items-center gap-2 pt-0.5">
+                <Button type="button" className="!py-1 text-xs" onClick={() => { setDraft(allNodes.map((n) => ({ ...n, token: '', credentials: '' }))); setEditing(true) }}>
+                  <Icon name="net" className="h-3.5 w-3.5" />Nodes…
                 </Button>
                 {selected.length > 0 && (
-                  <div className="space-y-2">
-                    <select className={inputCls} value={form.engine_node} onChange={set('engine_node')}>
-                      <option value="">Engine: auto (node with most teams)</option>
-                      {selected.map((n) => <option key={n.name} value={n.name}>Engine on {n.name}</option>)}
-                    </select>
-                    <input className={`${inputCls} font-mono`} placeholder="Team pins, e.g. 130=node-a" value={form.team_node} onChange={set('team_node')} />
-                  </div>
+                  <select className={`${inputCls} !py-1 text-xs`} value={form.engine_node} onChange={set('engine_node')} aria-label="Engine node">
+                    <option value="">Engine: auto</option>
+                    {selected.map((n) => <option key={n.name} value={n.name}>Engine on {n.name}</option>)}
+                  </select>
                 )}
               </div>
-            </Field>
-            <Field label="Engine VM ID" hint={boxVmids.length
-              // Show the derived box vmids: the collision below is invisible arithmetic otherwise.
-              ? `Box vmids are derived from the identifiers: ${boxVmids.map((t) => `team ${t.identifier} → ${t.vmids[0]}–${t.vmids[t.vmids.length - 1]}`).join(', ')}. The engine must not be one of them.`
-              : 'A free Proxmox VMID for the scoring engine. Preflight refuses collisions.'}>
-              <input inputMode="numeric" className={`${inputCls} font-mono`} value={form.scoring_vmid} onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} placeholder="auto" />
-              {conflictCopy && (
-                <p className="mt-1 text-xs font-semibold text-danger" role="alert">{conflictCopy}</p>
+              {selected.length > 0 && (
+                <input className={`${inputCls} !py-1.5 font-mono text-xs`} placeholder="Team pins, e.g. 130=node-a" value={form.team_node} onChange={set('team_node')} />
               )}
-            </Field>
-          </>
-        )}
-        {/* The two per-run estate gates. Both are submit params the API has always accepted, but
-            the panel never exposed them, so a second range on a shared node could not be submitted
-            in a form the preflight accepts (2026-11-06 audit). */}
-        <Field label="Team identifiers" hint="Comma list, e.g. 120,121. Drives BOTH the box vmids (200 + id*10 + box) and the team subnet (192.168.<id>.0/24) — it must match what the competition's DNAT rules assume, not merely be free. Empty uses TEZ_TEAM_IDENTIFIERS.">
-          <input className={`${inputCls} font-mono`} value={form.team_identifiers}
-            onChange={(e) => setForm({ ...form, team_identifiers: e.target.value.replace(/[^\d,]/g, '') })}
-            placeholder="120,121" />
-        </Field>
-        {!isGcp && (
-          <Field label="Engine management IP" hint="The engine's mgmt address on the flat 10.0.0.0/24. Contested cluster-wide, so a deploy must pin one you have checked yourself — the preflight refuses the unverifiable default. Empty uses the node catalog's value.">
-            <input className={`${inputCls} font-mono`} value={form.engine_mgmt_ip}
-              onChange={(e) => setForm({ ...form, engine_mgmt_ip: e.target.value.replace(/[^\d.]/g, '') })}
-              placeholder="10.0.0.252" />
+            </div>
           </Field>
         )}
-        <div className="space-y-3 pt-1">
-          {/* A self-colliding engine vmid is arithmetic, not a preflight secret: the
-              Deploy path stays shut while the collision stands (the Dry run touches no
-              Proxmox, so it stays available for definition debugging). */}
-          <Button variant="primary" className="w-full !py-2.5" disabled={noBoxes || submitting || !!vmidConflict || noTarget} onClick={() => setConfirm(true)}>
-            <Icon name="rocket" />{submitting ? 'Submitting…' : `Deploy ${form.teams || 0} team${Number(form.teams) === 1 ? '' : 's'}`}
-          </Button>
-          <Button disabled={noBoxes || submitting || noTarget} onClick={() => submit('plan')} title="create-competition.py --plan-only: renders the plan and touches nothing. It does NOT contact the node, so it proves the definition is buildable, not that the estate can host it.">
-            <Icon name="play" />Dry run (plan only)
-          </Button>
-          <p className="text-center text-[11px] leading-relaxed text-faint">
-            A dry run renders the plan from the competition definition. It never contacts Proxmox,
-            so a green dry run does not mean the estate can build it.
+
+        <div className="space-y-3 border-t border-line pt-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Engine ref" hint="Branch, SHA or tag">
+              <input className={`${inputCls} !py-1.5 font-mono text-xs`} value={form.engine_ref} onChange={set('engine_ref')} placeholder="main" />
+            </Field>
+            {!isGcp && (
+              <Field label="Engine VM ID" hint={boxVmids.length ? undefined : 'Free PVE VMID'}>
+                <input inputMode="numeric" className={`${inputCls} !py-1.5 font-mono text-xs`} value={form.scoring_vmid} onChange={(e) => setForm({ ...form, scoring_vmid: e.target.value.replace(/\D/g, '') })} placeholder="auto" />
+              </Field>
+            )}
+          </div>
+          {!isGcp && boxVmids.length > 0 && (
+            <p className="-mt-1.5 text-[11px] leading-relaxed text-faint">
+              Box vmids: {boxVmids.map((t) => `team ${t.identifier} → ${t.vmids[0]}–${t.vmids[t.vmids.length - 1]}`).join(', ')}. Engine must not collide.
+            </p>
+          )}
+          {conflictCopy && (
+            <p className="rounded-lg border border-danger/25 bg-danger-soft px-3 py-2 text-xs font-semibold text-danger" role="alert">{conflictCopy}</p>
+          )}
+
+          <div className={`grid gap-3 ${isGcp ? 'grid-cols-1' : 'grid-cols-2'}`}>
+            <Field label="Team identifiers" hint="e.g. 120,121 (drives vmids & /24)">
+              <input className={`${inputCls} !py-1.5 font-mono text-xs`} value={form.team_identifiers}
+                onChange={(e) => setForm({ ...form, team_identifiers: e.target.value.replace(/[^\d,]/g, '') })}
+                placeholder="120,121" />
+            </Field>
+            {!isGcp && (
+              <Field label="Engine management IP" hint="Pinned 10.0.0.x address">
+                <input className={`${inputCls} !py-1.5 font-mono text-xs`} value={form.engine_mgmt_ip}
+                  onChange={(e) => setForm({ ...form, engine_mgmt_ip: e.target.value.replace(/[^\d.]/g, '') })}
+                  placeholder="10.0.0.252" />
+              </Field>
+            )}
+          </div>
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-sunken/40 px-3 py-2 text-xs text-fg">
+          <input type="checkbox" className="accent-[var(--accent)]" checked={form.start_after_deploy}
+            onChange={(e) => setForm({ ...form, start_after_deploy: e.target.checked })} />
+          <span>Start scoring right after deploying</span>
+        </label>
+
+        <div className="space-y-2 border-t border-line pt-3.5">
+          <div className="flex gap-2">
+            <Button variant="primary" className="flex-1 !py-2" disabled={noBoxes || submitting || !!vmidConflict || noTarget} onClick={() => setConfirm(true)}>
+              <Icon name="rocket" />{submitting ? 'Submitting…' : `Deploy ${form.teams || 0} team${Number(form.teams) === 1 ? '' : 's'}`}
+            </Button>
+            <Button disabled={noBoxes || submitting || noTarget} onClick={() => submit('plan')} title="create-competition.py --plan-only: renders the plan and touches nothing. It does NOT contact the node, so it proves the definition is buildable, not that the estate can host it.">
+              <Icon name="play" />Dry run
+            </Button>
+          </div>
+          <p className="text-[11px] leading-relaxed text-faint">
+            A failed deploy automatically submits its reclaiming destroy — cancel instead to keep a half-built range. Dry run renders the plan without contacting the node.
           </p>
-          {/* Verify is a RANGE action, and this competition may have several ranges: the
-              submit API would pick one of them implicitly. It lives on the range page. */}
-          {noBoxes && <p className="text-center text-xs text-faint">Add a box before deploying.</p>}
-          {noTarget && <p className="text-center text-xs text-faint">Add a gcp target (project, zone, service-account key) under Nodes… before deploying on GCP.</p>}
+          {noBoxes && <p className="text-xs text-danger">Add a box before deploying.</p>}
+          {noTarget && <p className="text-xs text-danger">Add a GCP target under Nodes… before deploying on GCP.</p>}
         </div>
       </div>
 
@@ -327,7 +327,7 @@ export default function DeployPanel({ comp }) {
           {!isGcp && form.scoring_vmid && <> (VMID <span className="font-mono">{form.scoring_vmid}</span>)</>}.
         </p>
         <div className="mt-4"><Footprint comp={comp} teams={form.teams} /></div>
-        <code className="mt-4 block rounded-xl bg-sunken p-3 font-mono text-[11px] text-muted shadow-inset">
+        <code className="mt-4 block rounded-lg border border-line bg-sunken/60 p-3 font-mono text-[11px] text-muted">
           create-competition.py --competition {comp.id} --teams {form.teams} --yes{isGcp ? ' --platform gcp' : ''}{!isGcp && form.scoring_vmid ? ` --scoring-vmid ${form.scoring_vmid}` : ''}{form.team_identifiers.trim() && ` --team-identifiers ${form.team_identifiers.trim()}`}{!isGcp && form.engine_mgmt_ip.trim() ? ` --engine-mgmt-ip ${form.engine_mgmt_ip.trim()}` : ''}
         </code>
         <div className="mt-6 flex justify-end gap-3">
@@ -343,7 +343,7 @@ export default function DeployPanel({ comp }) {
         </p>
         <div className="space-y-3">
           {draft.map((n, i) => (
-            <div key={i} className="space-y-2 rounded-xl bg-sunken p-3 shadow-inset">
+            <div key={i} className="space-y-2 rounded-xl border border-line bg-sunken/45 p-3">
               {(n.platform || 'proxmox') === 'gcp' ? <>
                 <div className="grid grid-cols-4 gap-2">
                   <input className={`${inputCls} font-mono`} placeholder="target name" value={n.name || ''} onChange={setRow(i, 'name')} />
@@ -395,16 +395,19 @@ export function RecentRuns({ compId }) {
   const [runs, setRuns] = useState([])
   useEffect(() => { api.runs().then((rs) => setRuns(rs.filter((r) => r.comp_id === compId))).catch(() => {}) }, [compId])
   return (
-    <Card className="rise rise-3 p-6">
-      <h3 className="label">Recent runs</h3>
+    <Card className="rise rise-3 p-5">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">Recent runs</h3>
+        {runs.length > 0 && <Link to="/runs" className="text-xs font-medium text-accent hover:underline">All runs →</Link>}
+      </div>
       {runs.length === 0
         ? <p className="text-xs text-faint">No runs for this competition yet.</p>
         : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line">
             {runs.slice(0, 6).map((r) => (
               <li key={r.id}>
                 <Link to={`/c/${compId}/runs/${r.id}`}
-                  className="tile tile-hover flex w-full items-center gap-3 px-4 py-2 text-sm">
+                  className="flex w-full items-center gap-3 py-2.5 text-sm transition hover:text-accent">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${r.state === 'running' || r.state === 'queued' ? 'animate-pulse bg-accent' : r.state === 'succeeded' ? 'bg-accent' : r.state === 'failed' ? 'bg-danger' : 'bg-line'}`} />
                   <span className="font-medium">{ACTION_LABEL[r.action] || r.action}</span>
                   <StatePill state={r.state} />
@@ -415,9 +418,6 @@ export function RecentRuns({ compId }) {
             ))}
           </ul>
         )}
-      <p className="mt-4 text-[11px] leading-relaxed text-faint">
-        Runs execute in the dashboard service's own workspace. Tear down with a Destroy run.
-      </p>
     </Card>
   )
 }

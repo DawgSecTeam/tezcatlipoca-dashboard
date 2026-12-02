@@ -28,7 +28,7 @@ export default function MachineInventory({ machines, platform = 'proxmox' }) {
       <div className="overflow-x-auto">
         <table className="w-full text-left">
           <thead>
-            <tr className="border-t border-line text-[11px] font-semibold uppercase tracking-wider text-faint">
+            <tr className="border-y border-line bg-sunken/35 text-[11px] font-semibold uppercase tracking-wider text-faint">
               <th className="px-4 py-2">Role</th>
               <th className="px-4 py-2">Name</th>
               {showUnit && <th className="px-4 py-2">{unitLabel}</th>}
@@ -38,12 +38,12 @@ export default function MachineInventory({ machines, platform = 'proxmox' }) {
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((row, index) => (
-              <tr key={`${row.role}-${row.vmid}-${index}`} className="text-sm">
-                <td className="whitespace-nowrap px-4 py-2 text-muted">{row.role}</td>
-                <td className="px-4 py-2 font-mono text-xs">{row.name || '—'}</td>
-                {showUnit && <td className="px-4 py-2 font-mono text-xs tabular-nums text-muted">{row.vmid ?? '—'}</td>}
-                {showNode && <td className="px-4 py-2 font-mono text-xs text-muted">{row.node || '—'}</td>}
-                {showIps && <td className="px-4 py-2 font-mono text-xs text-muted"><div className="flex flex-wrap gap-x-3 gap-y-1">{row.ips.length ? row.ips.map((ip, i) => <span key={`${ip}-${i}`}>{ip}</span>) : '—'}</div></td>}
+              <tr key={`${row.role}-${row.vmid}-${index}`} className="text-sm transition hover:bg-sunken/35">
+                <td className="whitespace-nowrap px-4 py-2.5 text-muted">{row.role}</td>
+                <td className="px-4 py-2.5 font-mono text-xs font-medium">{row.name || '—'}</td>
+                {showUnit && <td className="px-4 py-2.5 font-mono text-xs tabular-nums text-muted">{row.vmid ?? '—'}</td>}
+                {showNode && <td className="px-4 py-2.5 font-mono text-xs text-muted">{row.node || '—'}</td>}
+                {showIps && <td className="px-4 py-2.5 font-mono text-xs text-muted"><div className="flex flex-wrap gap-x-3 gap-y-1">{row.ips.length ? row.ips.map((ip, i) => <span key={`${ip}-${i}`}>{ip}</span>) : '—'}</div></td>}
               </tr>
             ))}
           </tbody>

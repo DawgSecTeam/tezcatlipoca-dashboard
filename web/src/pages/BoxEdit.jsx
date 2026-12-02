@@ -41,12 +41,12 @@ function SettingsModal({ comp, box, onClose, onSaved }) {
           <Field label="Disk (GB)" hint="Blank keeps the template's size"><input type="number" className={inputCls} value={form.disk_gb ?? ''} onChange={set('disk_gb')} placeholder="template" /></Field>
           <Field label="Disk interface" hint="Windows templates boot from sata0"><input className={`${inputCls} font-mono`} value={form.disk_iface ?? ''} onChange={set('disk_iface')} placeholder="scsi0" /></Field>
         </div>
-        <label className="flex items-start gap-3 rounded-2xl bg-sunken p-3 text-sm shadow-inset">
+        <label className="flex items-start gap-3 rounded-xl border border-line bg-sunken/50 p-3 text-sm">
           <input type="checkbox" checked={!!form.unmanaged} onChange={(e) => setUnmanaged(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
           <span><b>Unmanaged</b><span className="block text-xs text-muted">No SSH and no nakon, e.g. a pfSense or VyOS firewall. It can't carry services or misconfigs.</span></span>
         </label>
         {!!form.unmanaged && (
-          <label className="flex items-start gap-3 rounded-2xl bg-sunken p-3 text-sm shadow-inset">
+          <label className="flex items-start gap-3 rounded-xl border border-line bg-sunken/50 p-3 text-sm">
             <input type="checkbox" checked={!!form.in_path} onChange={(e) => setInPath(e.target.checked)} className="mt-0.5 accent-[var(--accent)]" />
             <span><b>In-path firewall</b><span className="block text-xs text-muted">Wired engine → transit → firewall → team switch; it owns the team gateway <span className="font-mono">.1</span> (address is locked) and every team gets its own clone. One per competition — deploy phase 5 bootstraps its config and cuts the engine over.</span></span>
           </label>
@@ -127,17 +127,17 @@ export default function BoxEdit() {
           <Button variant="danger" onClick={remove}><Icon name="trash" />Delete</Button>
         </>} />
 
-      <button onClick={() => setPicking(true)} className="btn rise rise-1 gap-3 !px-5 !py-2.5" title="Change operating system">
+      <button onClick={() => setPicking(true)} className="btn rise rise-1 gap-2.5 !px-3.5 !py-2" title="Change operating system">
         <PlatformBadge platform={kindOf(box)} />
-        <span className="font-mono">{box.template}</span>
+        <span className="font-mono text-xs">{box.template}</span>
         <Icon name="edit" className="h-3.5 w-3.5 text-faint" />
       </button>
 
       {box.unmanaged ? (
-        <Card className="rise rise-2 mt-10 p-6">
+        <Card className="rise rise-2 mt-5 p-5">
           {box.in_path ? (
             <div className="space-y-3">
-              <h2 className="display text-xl">In-path firewall</h2>
+              <h2 className="text-base font-semibold">In-path firewall</h2>
               <p className="max-w-2xl text-sm leading-relaxed text-muted">
                 Every team's clone sits between the engine and the team switch across a
                 per-team transit <span className="font-mono text-xs">/30</span>. Deploy
@@ -147,9 +147,9 @@ export default function BoxEdit() {
                 engine routes team subnets through it. Infrastructure, not a target — no
                 services or misconfigs ride on it.
               </p>
-              <div className="grid max-w-2xl grid-cols-2 gap-2 font-mono text-xs text-muted">
-                <div className="rounded-xl bg-sunken p-2.5 shadow-inset">WAN&nbsp;&nbsp;172.31.&lt;team&gt;.2/30 · vmbrW&lt;team&gt;</div>
-                <div className="rounded-xl bg-sunken p-2.5 shadow-inset">LAN&nbsp;&nbsp;192.168.&lt;team&gt;.1/24 · the boxes' gateway</div>
+              <div className="grid max-w-2xl grid-cols-1 gap-2 font-mono text-xs text-muted sm:grid-cols-2">
+                <div className="rounded-lg border border-line bg-sunken/50 p-2.5">WAN&nbsp;&nbsp;172.31.&lt;team&gt;.2/30 · vmbrW&lt;team&gt;</div>
+                <div className="rounded-lg border border-line bg-sunken/50 p-2.5">LAN&nbsp;&nbsp;192.168.&lt;team&gt;.1/24 · the boxes' gateway</div>
               </div>
             </div>
           ) : (
@@ -157,48 +157,49 @@ export default function BoxEdit() {
           )}
         </Card>
       ) : (
-        <Card className="rise rise-2 mt-10 p-6">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex gap-1 rounded-full bg-sunken p-1 shadow-inset" role="tablist">
+        <Card className="rise rise-2 mt-5 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+            <div className="flex gap-1 rounded-lg border border-line bg-sunken/50 p-0.5" role="tablist">
               {Object.entries(TABS).map(([t, def]) => (
                 <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setParams({ tab: t }); setQ('') }}
-                  className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold transition ${tab === t ? 'bg-bg text-fg shadow-tile' : 'text-muted hover:text-fg'}`}>
-                  <Icon name={def.icon} />{def.label}
-                  <span className={`text-xs tabular-nums ${tab === t ? 'text-accent' : 'opacity-60'}`}>{(comp[def.file][box.name] || []).length}</span>
+                  className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-semibold transition ${tab === t ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                  <Icon name={def.icon} className="h-3.5 w-3.5" />{def.label}
+                  <span className={`tabular-nums ${tab === t ? 'text-accent' : 'text-faint'}`}>{(comp[def.file][box.name] || []).length}</span>
                 </button>
               ))}
             </div>
-            <SearchInput inputRef={searchRef} value={q} onChange={setQ} className="w-72" placeholder={`Filter ${TABS[tab].label.toLowerCase()}`} hotkey="/" />
+            <div className="flex flex-wrap items-center gap-2">
+              <SearchInput inputRef={searchRef} value={q} onChange={setQ} className="w-56" placeholder={`Filter ${TABS[tab].label.toLowerCase()}…`} hotkey="/" />
+              <Link to={`${base}?add=1`} className="btn btn-primary !py-1.5 text-xs"><Icon name="plus" className="h-3.5 w-3.5" />Add {tab === 'services' ? 'service' : 'misconfig'}</Link>
+            </div>
           </div>
-          <p className="mb-5 px-1 text-xs text-faint">{TABS[tab].blurb}</p>
 
-          {pins.length === 0 ? (
-            <EmptyState icon={TABS[tab].icon} title={`No ${TABS[tab].label.toLowerCase()} yet`}
-              action={<Link to={`${base}?add=1`} className="btn btn-primary"><Icon name="plus" />Browse the catalog</Link>}>
-              Pick from the vulndb catalog, filtered to {platformOf(box.template)}.
-            </EmptyState>
-          ) : (
-            <>
-              <ul className="space-y-3">
-                {shown.length === 0 && <li className="py-4 text-center text-sm text-faint">Nothing matches “{q}”.</li>}
+          <div className="p-5">
+            <p className="mb-4 text-xs text-faint">{TABS[tab].blurb}</p>
+
+            {pins.length === 0 ? (
+              <EmptyState icon={TABS[tab].icon} title={`No ${TABS[tab].label.toLowerCase()} yet`}
+                action={<Link to={`${base}?add=1`} className="btn btn-primary"><Icon name="plus" />Browse the catalog</Link>}>
+                Pick from the vulndb catalog, filtered to {platformOf(box.template)}.
+              </EmptyState>
+            ) : (
+              <ul className="divide-y divide-line rounded-xl border border-line">
+                {shown.length === 0 && <li className="py-6 text-center text-sm text-faint">Nothing matches “{q}”.</li>}
                 {shown.map(([p, i]) => (
                   <li key={i}>
-                    <Link to={`${base}?sel=${i}`} className="tile tile-hover group flex items-center gap-3 px-5 py-3">
-                      <span className="min-w-0 flex-1 truncate font-mono text-sm">{p.name}</span>
-                      {p.display && <span className="chip bg-sunken font-mono text-muted">{p.display}{p.port ? `:${p.port}` : ''}</span>}
+                    <Link to={`${base}?sel=${i}`} className="group flex items-center gap-3 px-4 py-2.5 transition hover:bg-sunken/45">
+                      <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium group-hover:text-accent">{p.name}</span>
+                      {p.display && <span className="chip border border-line bg-sunken font-mono text-muted">{p.display}{p.port ? `:${p.port}` : ''}</span>}
                       {p.score_only && <span className="chip bg-sunken text-eng" title="Scored but not planted by nakon">score only</span>}
                       {p.plant_only && <span className="chip bg-sunken text-lin" title="Planted by nakon but not scored">plant only</span>}
                       {p.vars && <span className="text-xs text-faint">{Object.keys(p.vars).length} var{Object.keys(p.vars).length === 1 ? '' : 's'}</span>}
-                      <span className="flex items-center gap-1 text-sm text-faint transition group-hover:text-accent">Edit<Icon name="chevron" className="h-3.5 w-3.5" /></span>
+                      <span className="flex items-center gap-1 text-xs font-medium text-faint transition group-hover:text-accent">Edit<Icon name="chevron" className="h-3.5 w-3.5" /></span>
                     </Link>
                   </li>
                 ))}
               </ul>
-              <div className="mt-6 flex justify-center">
-                <Link to={`${base}?add=1`} className="btn btn-primary"><Icon name="plus" />Add another</Link>
-              </div>
-            </>
-          )}
+            )}
+          </div>
         </Card>
       )}
       <OsPicker open={picking} value={box.template} onClose={() => setPicking(false)} onPick={setTemplate} />
