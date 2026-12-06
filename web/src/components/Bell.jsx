@@ -78,7 +78,7 @@ export default function Bell() {
     <div className="relative inline-flex" ref={box}>
       <button type="button" onClick={toggle} title="Reset requests from the teams"
         aria-label={`Reset requests${unread ? ` (${unread} new)` : ''}`} aria-expanded={open} aria-controls="reset-request-inbox"
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-edge bg-surface text-muted shadow-sm transition hover:border-faint/50 hover:text-fg">
+        className="relative flex h-9 w-9 items-center justify-center rounded-full border border-edge bg-surface text-muted shadow-sm transition hover:border-faint/50 hover:text-fg">
         <Icon name="bell" className="h-4 w-4" />
         {unread > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">{unread}</span>}
       </button>

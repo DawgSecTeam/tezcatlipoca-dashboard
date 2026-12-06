@@ -58,7 +58,7 @@ function InfoEditor({ comp, onSaved, onCancel }) {
 
 function StatCard({ icon, n, label, hint, warn, to }) {
   return (
-    <Link to={to} className="panel group flex items-center gap-3.5 px-4 py-3.5 transition duration-150 hover:border-accent/40 hover:shadow-md">
+    <Link to={to} className="panel tile-hover group flex items-center gap-3.5 px-4 py-3.5">
       <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line ${warn ? 'bg-warn-soft text-warn' : 'bg-sunken/70 text-faint group-hover:text-accent'}`}>
         <Icon name={icon} className="h-4 w-4" />
       </div>

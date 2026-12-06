@@ -7,7 +7,7 @@ import TopNav from '../components/Nav'
 import { Button, Card, ErrorBanner, SearchInput, Spinner } from '../components/ui'
 import { EmptyState, Icon, PageHeader, agoMs, fmtSpan, useSlashFocus, useTick } from '../components/kit'
 import {
-  ACTION_LABEL, ArtifactsList, EventList, LogView, StageStrip, StatePill, stageLabel,
+  ACTION_LABEL, ArtifactsList, EventList, LogView, RunError, StageStrip, StatePill, stageLabel,
   useRunActions, useRunEvents, useRunLog,
 } from '../components/runui'
 
@@ -53,12 +53,9 @@ function Row({ r, selected, onPick }) {
         <VerdictCell r={r} />
       </tr>
       {err && (
-        <tr className={`cursor-pointer transition hover:bg-sunken/50 ${selected ? 'bg-accent-soft/50' : ''}`} onClick={() => onPick(r.id)}>
-          <td colSpan={9} className="pb-2.5 pl-14 pr-4 pt-0">
-            <span className="flex items-start gap-2 text-xs text-danger" title={err}>
-              <Icon name="warn" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="line-clamp-2">{err}</span>
-            </span>
+        <tr className={`cursor-pointer transition ${selected ? 'bg-accent-soft/50' : ''}`} onClick={() => onPick(r.id)}>
+          <td colSpan={9} className="px-4 pb-3 pt-0 sm:pl-14">
+            <RunError error={err} />
           </td>
         </tr>
       )}
@@ -165,12 +162,9 @@ function GroupRow({ g, selected, onPick }) {
         <VerdictCell r={r} />
       </tr>
       {err && (
-        <tr className={`cursor-pointer transition hover:bg-sunken/50 ${selected ? 'bg-accent-soft/50' : ''}`} onClick={() => onPick(r.id)}>
-          <td colSpan={9} className="pb-2.5 pl-14 pr-4 pt-0">
-            <span className="flex items-start gap-2 text-xs text-danger" title={err}>
-              <Icon name="warn" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span className="line-clamp-2">{err}</span>
-            </span>
+        <tr className={`cursor-pointer transition ${selected ? 'bg-accent-soft/50' : ''}`} onClick={() => onPick(r.id)}>
+          <td colSpan={9} className="px-4 pb-3 pt-0 sm:pl-14">
+            <RunError error={err} />
           </td>
         </tr>
       )}
@@ -266,9 +260,7 @@ function Drawer({ runId, onClose }) {
                     <div className="mt-0.5 truncate font-mono text-muted" title={String(v)}>{String(v)}</div>
                   </div>
                 ))}
-                {run.error && (
-                  <div className="col-span-full rounded-lg border border-danger/25 bg-danger-soft px-3 py-2 text-xs text-danger">{String(run.error)}</div>
-                )}
+                {run.error && <div className="col-span-full"><RunError error={run.error} /></div>}
               </section>
 
               <section>
@@ -372,7 +364,7 @@ export default function Runs() {
             if (stateCounts && f !== 'all' && !count && filter !== f) return null
             return (
               <button key={f} onClick={() => setFilter(f)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold capitalize transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition ${
                   filter === f ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'
                 }`}>
                 {f}

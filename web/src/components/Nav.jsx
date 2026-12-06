@@ -3,7 +3,7 @@ import { Logo } from './kit'
 import Bell from './Bell'
 
 const tab = ({ isActive }) =>
-  `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+  `rounded-full px-3 py-1.5 text-sm font-medium transition ${
     isActive
       ? 'bg-accent-soft font-semibold text-accent'
       : 'text-muted hover:bg-sunken hover:text-fg'

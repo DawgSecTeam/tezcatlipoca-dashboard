@@ -94,6 +94,56 @@ export function StatePill({ state }) {
   )
 }
 
+// ── run failure ───────────────────────────────────────────────────────────────────────────
+
+// The error a run died with is an operator's evidence, not a footnote. The table used to
+// paint it as a 12px red caption clamped to two lines, hiding the rest behind a tooltip;
+// this pulls the exception class out as a label and gives the message reading size, with
+// the full text one disclosure away. Short errors stay compact and get no disclosure.
+export function splitRunError(error) {
+  const text = String(error ?? '').trim()
+  const match = text.match(/^([A-Za-z][\w.]*(?:Error|Exception)):\s*([\s\S]*)$/)
+  if (match) return { kind: match[1], body: match[2].trim() || text }
+  return { kind: '', body: text }
+}
+
+export function RunError({ error, className = '' }) {
+  const [expanded, setExpanded] = useState(false)
+  const { kind, body } = splitRunError(error)
+  const long = body.length > 120 || body.includes('\n')
+  return (
+    <div
+      className={`overflow-hidden rounded-2xl border border-danger/25 bg-danger-soft/55 shadow-tile ${className}`}
+      role="note"
+      aria-label={kind ? `${kind}: run failure` : 'Run failure'}
+    >
+      <div className="flex items-start gap-3 px-3.5 py-3">
+        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger/10 text-danger ring-1 ring-inset ring-danger/20">
+          <Icon name="warn" className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            {kind
+              ? <span className="chip bg-danger/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-danger">{kind}</span>
+              : <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-danger">Run failure</span>}
+          </div>
+          <p className={`mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-fg/90 ${expanded ? '' : 'line-clamp-2'}`}>
+            {body}
+          </p>
+          {long && (
+            <button type="button"
+              onClick={(e) => { e.stopPropagation(); setExpanded((v) => !v) }}
+              aria-expanded={expanded}
+              className="mt-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-danger/85 transition hover:bg-danger/10 hover:text-danger">
+              {expanded ? 'Show less' : 'Show full error'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── run actions: submit a follow-up run, teardown, cancel ──────────────────────────────────
 
 // Inventory is authoritative; synthetic runs may carry an explicit workspace themselves.

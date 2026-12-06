@@ -5,8 +5,8 @@
 @plugin "@tailwindcss/typography";
 
 /* Theme: one set of semantic tokens, redefined for dark. Distinct canvas / surface / sunken
-   layers let elevation rely on crisp borders and restrained, standardized shadows instead of
-   heavy drop-shadow halos. */
+   layers let elevation rely on generous radii and deep, tactile shadows — the dashboard's
+   own silhouette rather than a flat admin template. */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 :root {
@@ -29,12 +29,13 @@
   --lin: #c2410c;
   --fw: #be123c;
   --eng: #7c3aed;
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.05), 0 1px 1px rgb(15 23 42 / 0.03);
-  --shadow-md: 0 6px 16px -4px rgb(15 23 42 / 0.08), 0 2px 6px -2px rgb(15 23 42 / 0.04);
-  --shadow-lg: 0 18px 38px -10px rgb(15 23 42 / 0.16), 0 4px 12px -4px rgb(15 23 42 / 0.06);
-  --shadow-float: var(--shadow-md);
-  --shadow-tile: var(--shadow-sm);
-  --shadow-inset: inset 0 1px 2px rgb(15 23 42 / 0.05);
+  --shadow-sm: 0 2px 4px rgb(15 23 42 / 0.07), 0 1px 2px rgb(15 23 42 / 0.05);
+  --shadow-md: 0 10px 24px -8px rgb(15 23 42 / 0.16), 0 3px 8px -3px rgb(15 23 42 / 0.09);
+  --shadow-lg: 0 30px 70px -16px rgb(15 23 42 / 0.30), 0 10px 24px -8px rgb(15 23 42 / 0.13);
+  /* Panels sit a little higher than their contents, with a warm rim of light on top. */
+  --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 2px 4px rgb(15 23 42 / 0.04), 0 26px 56px -18px rgb(15 23 42 / 0.30), 0 46px 90px -36px rgb(15 23 42 / 0.20);
+  --shadow-tile: 0 8px 20px -10px rgb(15 23 42 / 0.20), 0 2px 6px -3px rgb(15 23 42 / 0.10);
+  --shadow-inset: inset 0 2px 4px rgb(15 23 42 / 0.07);
   color-scheme: light;
 }
 
@@ -58,12 +59,13 @@
   --lin: #fb923c;
   --fw: #fb7185;
   --eng: #a78bfa;
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 1px rgb(0 0 0 / 0.22);
-  --shadow-md: 0 8px 20px -4px rgb(0 0 0 / 0.48), 0 2px 6px -2px rgb(0 0 0 / 0.32);
-  --shadow-lg: 0 20px 44px -8px rgb(0 0 0 / 0.62), 0 4px 14px -4px rgb(0 0 0 / 0.4);
-  --shadow-float: var(--shadow-md);
-  --shadow-tile: var(--shadow-sm);
-  --shadow-inset: inset 0 1px 2px rgb(0 0 0 / 0.32);
+  --shadow-sm: 0 2px 4px rgb(0 0 0 / 0.45), 0 1px 2px rgb(0 0 0 / 0.32);
+  --shadow-md: 0 12px 28px -8px rgb(0 0 0 / 0.62), 0 4px 10px -4px rgb(0 0 0 / 0.42);
+  --shadow-lg: 0 34px 78px -16px rgb(0 0 0 / 0.80), 0 12px 28px -8px rgb(0 0 0 / 0.52);
+  /* Dark surfaces get a faint top rim, then the same deep halo as light. */
+  --shadow-float: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 2px 4px rgb(0 0 0 / 0.50), 0 30px 64px -20px rgb(0 0 0 / 0.82), 0 56px 110px -40px rgb(0 0 0 / 0.62);
+  --shadow-tile: 0 10px 24px -10px rgb(0 0 0 / 0.66), 0 3px 8px -3px rgb(0 0 0 / 0.45);
+  --shadow-inset: inset 0 2px 5px rgb(0 0 0 / 0.42);
   color-scheme: dark;
 }
 
@@ -121,19 +123,19 @@ kbd { @apply rounded border border-line bg-sunken px-1.5 py-0.5 font-mono text-[
 body { transition: background-color .15s, color .15s; }
 
 @layer components {
-  /* Primary container surface: clean elevated card with crisp 1px edge and restrained depth. */
-  .panel { @apply rounded-2xl border border-edge bg-surface shadow-sm; }
+  /* Primary container surface: a big, soft-cornered slab floating above the canvas. */
+  .panel { @apply rounded-[28px] border border-edge bg-surface shadow-float; }
   /* Secondary item card / interactive row. */
-  .tile { @apply rounded-xl border border-edge bg-surface shadow-sm; }
-  .tile-hover { @apply transition duration-150 hover:border-accent/40 hover:shadow-md; }
-  /* Clean bordered input control. */
-  .field { @apply w-full rounded-lg border border-edge bg-sunken/70 px-3 py-2 text-sm text-fg transition placeholder:text-faint hover:border-faint/50 focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20; }
+  .tile { @apply rounded-[20px] border border-edge bg-surface shadow-tile; }
+  .tile-hover { @apply transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/40 hover:shadow-lg; }
+  /* Soft-cornered input well with a recessed hairline. */
+  .field { @apply w-full rounded-2xl border border-edge bg-sunken/70 px-3 py-2 text-sm text-fg transition placeholder:text-faint hover:border-faint/50 focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20; }
   .label { @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.09em] text-faint; }
 
-  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-edge bg-surface px-3.5 py-1.5 text-sm font-medium text-fg shadow-sm transition duration-150 hover:border-faint/50 hover:bg-sunken/50 active:translate-y-px disabled:pointer-events-none disabled:opacity-45; }
-  .btn-primary { @apply border-transparent bg-accent text-accent-fg shadow-sm hover:border-transparent hover:bg-accent/90; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-full border border-edge bg-surface px-3.5 py-1.5 text-sm font-medium text-fg shadow-tile transition duration-200 ease-out hover:-translate-y-0.5 hover:border-faint/50 hover:bg-sunken/50 active:translate-y-0 disabled:pointer-events-none disabled:opacity-45; }
+  .btn-primary { @apply border-transparent bg-accent text-accent-fg shadow-tile hover:border-transparent hover:bg-accent/90; }
   .btn-danger { @apply border-danger/30 bg-surface text-danger hover:border-danger/50 hover:bg-danger-soft/60; }
-  .btn-ghost { @apply border-transparent bg-transparent shadow-none hover:border-transparent hover:bg-sunken hover:text-fg; }
+  .btn-ghost { @apply border-transparent bg-transparent shadow-none hover:translate-y-0 hover:border-transparent hover:bg-sunken hover:text-fg hover:shadow-none; }
 
   .chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-tight; }
 }

@@ -113,20 +113,20 @@ export default function Comps() {
       <Card className="rise rise-1 mb-5 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <button onClick={() => setOnlyLive(false)} aria-pressed={!onlyLive}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${!onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${!onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
             All
             {comps && <span className="rounded-full bg-sunken px-1.5 py-0.5 text-[10px] tabular-nums text-faint">{comps.length}</span>}
           </button>
           <button onClick={() => setOnlyLive(true)} aria-pressed={onlyLive}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
             Range up
             {comps && <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${liveCount ? 'bg-accent-soft text-accent' : 'bg-sunken text-faint'}`}>{liveCount}</span>}
           </button>
           <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
-          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-sunken/50 p-0.5">
+          <div className="flex items-center gap-0.5 rounded-full border border-line bg-sunken/50 p-0.5">
             {[['recent', 'Recent'], ['live', 'Live first'], ['name', 'A–Z']].map(([k, l]) => (
               <button key={k} onClick={() => setSort(k)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${sort === k ? 'bg-surface font-semibold text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${sort === k ? 'bg-surface font-semibold text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
                 {l}
               </button>
             ))}
@@ -146,7 +146,7 @@ export default function Comps() {
         {shown.map((c) => {
           const st = rangeState[c.id]
           return (
-            <Link key={c.id} to={`/c/${c.id}`} className="panel group flex flex-col p-5 transition duration-150 hover:border-accent/40 hover:shadow-md">
+            <Link key={c.id} to={`/c/${c.id}`} className="panel tile-hover group flex flex-col p-5">
               <div className="flex items-start justify-between gap-2.5">
                 <div className="min-w-0">
                   <div className="flex min-w-0 items-center gap-2">

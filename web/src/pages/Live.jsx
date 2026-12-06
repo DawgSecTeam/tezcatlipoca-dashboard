@@ -62,7 +62,7 @@ function RangeCard({ range }) {
   const ctaLabel = hero.issue?.run_id ? 'View log →' : hero.kind === 'attention' ? 'Review →' : 'Inspect →'
 
   return (
-    <article className="panel flex min-w-0 flex-col gap-3.5 p-5 transition duration-150 hover:border-faint/50 hover:shadow-md">
+    <article className="panel tile-hover flex min-w-0 flex-col gap-3.5 p-5">
       <header className="min-w-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">

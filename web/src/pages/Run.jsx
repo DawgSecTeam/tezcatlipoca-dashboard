@@ -7,7 +7,7 @@ import { api, onTokenChanged } from '../api'
 import { Button, Card, ErrorBanner, SearchInput, Spinner } from '../components/ui'
 import { Crumbs, Icon, agoMs, copyText, fmtSpan, toMs, useTick, useToast } from '../components/kit'
 import {
-  ACTION_LABEL, ArtifactPreview, LogView, NewRunModal, ResetBoxModal, StageStrip, StatePill, eventText,
+  ACTION_LABEL, ArtifactPreview, LogView, NewRunModal, ResetBoxModal, RunError, StageStrip, StatePill, eventText,
   useRunActions, useRunEvents, useRunLog,
 } from '../components/runui'
 import RunTeams from '../components/RunTeams'
@@ -490,9 +490,7 @@ export default function Run() {
                 {teardown?.run_id && <> The newest destroy run <Link className="underline" to={`/c/${run.comp_id}/runs/${teardown.run_id}`}>{teardown.run_id}</Link> has its log.</>}
               </div>
             )}
-            {run.error && (
-              <div className="mt-3 rounded-xl border border-danger/25 bg-danger-soft px-4 py-2.5 text-xs text-danger">{String(run.error)}</div>
-            )}
+            {run.error && <RunError error={run.error} className="mt-3" />}
             <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
               <Button onClick={() => submit({ action: 'verify' })} disabled={rangeActionsBlocked}
                 title={rangeBlockedReason}>

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, streamRunEvents } from '../api'
 import { Evidence, Timeline } from '../pages/Run'
-import { EventList, NewRunModal, ResetBoxModal, StageStrip, useRunActions, useRunEvents, useRunLog } from './runui'
+import { EventList, NewRunModal, ResetBoxModal, RunError, StageStrip, useRunActions, useRunEvents, useRunLog } from './runui'
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), confirm: vi.fn() }))
 vi.mock('../api', () => ({
@@ -220,5 +220,42 @@ describe('StageStrip: the wire decides, not the record string', () => {
     render(<StageStrip action="deploy" state="running" stage="phase 4/8 golden_set"
       stageEvents={[{ seq: 9, kind: 'stage', stage: 'a driver note', ts: 1800000000 }]} />)
     expect(screen.getByText(/4\/8 · Golden set/i)).toBeTruthy()
+  })
+})
+
+describe('RunError: a failure is evidence, not a footnote', () => {
+  const long = 'nakon deploy reported success but nothing was applied: all 1 machine(s) ran zero steps (dc01-team120). rc=0 with no per-machine step results means the hosts never answered'
+
+  it('labels the exception and keeps the message at reading size', () => {
+    render(<RunError error={`RuntimeError: ${long}`} />)
+    expect(screen.getByText('RuntimeError')).toBeTruthy()
+    expect(screen.getByText(long).className).toContain('line-clamp-2')
+  })
+
+  it('reveals the full error in place, without leaving the row', () => {
+    render(<RunError error={`RuntimeError: ${long}`} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show full error' }))
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy()
+    expect(screen.getByText(long).className).not.toContain('line-clamp-2')
+  })
+
+  it('expands without triggering the row that hosts it', () => {
+    const pick = vi.fn()
+    render(<div onClick={pick}><RunError error={`RuntimeError: ${long}`} /></div>)
+    fireEvent.click(screen.getByRole('button', { name: 'Show full error' }))
+    expect(screen.getByRole('button', { name: 'Show less' })).toBeTruthy()
+    expect(pick).not.toHaveBeenCalled()
+  })
+
+  it('stays compact when the whole error already fits', () => {
+    render(<RunError error="RuntimeError: vmid 4151: bootstrap script failed (rc=1): #< CLIXML" />)
+    expect(screen.getByText(/bootstrap script failed/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Show full error' })).toBeNull()
+  })
+
+  it('does not invent an exception class for a bare message', () => {
+    render(<RunError error="exit rc=None with no diagnostic line (see run.log)" />)
+    expect(screen.getByText('Run failure')).toBeTruthy()
+    expect(screen.getByText(/no diagnostic line/)).toBeTruthy()
   })
 })
