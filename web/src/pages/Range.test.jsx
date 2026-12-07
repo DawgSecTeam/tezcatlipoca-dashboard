@@ -6,7 +6,7 @@ import Range from './Range'
 import { ConfirmProvider } from '../components/kit'
 import { api } from '../api'
 import { useCompetitionData, useRangeData, useRangeDiagnosis } from '../useRangeData'
-vi.mock('../api', () => ({ api: { submitRun: vi.fn(), run: vi.fn(), runEvents: vi.fn(), requests: vi.fn().mockResolvedValue([]), ranges: vi.fn().mockResolvedValue([]) }, onTokenChanged: () => () => {} }))
+vi.mock('../api', () => ({ api: { submitRun: vi.fn(), studentPortal: vi.fn(), setStudentPortal: vi.fn(), run: vi.fn(), runEvents: vi.fn(), requests: vi.fn().mockResolvedValue([]), ranges: vi.fn().mockResolvedValue([]) }, onTokenChanged: () => () => {} }))
 vi.mock('../useRangeData', () => ({ useRangeData: vi.fn(), useCompetitionData: vi.fn(), useRangeDiagnosis: vi.fn() }))
 vi.mock('../components/RunTeams', () => ({ default: () => <div>Team inventory</div>, ResetRequests: () => <section><h3>Reset requests</h3></section> }))
 vi.mock('../components/RunInfra', () => ({ default: () => <div>Technical inventory</div> }))
@@ -29,6 +29,7 @@ beforeEach(() => {
   useRangeData.mockReturnValue({ data: fixture, error: null, updated: Date.now(), refresh: vi.fn() })
   useCompetitionData.mockReturnValue({ view: { state: 'ready', links: { scoreboard: 'http://192.0.2.10' }, creds: { admin: { user: 'admin', password: 'ADMIN-SECRET' } } }, error: null })
   useRangeDiagnosis.mockReturnValue(null)
+  api.studentPortal.mockResolvedValue({ available: true, published: false })
   api.runEvents.mockResolvedValue({ events: [] })
   api.run.mockResolvedValue({})
   api.submitRun.mockResolvedValue({ id: 'verify-new', action: 'verify' })
@@ -49,6 +50,22 @@ it('puts scoring state, controls, tools and credentials in the command bar, then
   expect(headings).toEqual(expect.arrayContaining(['Range', 'Recent activity']))
   expect(screen.getByText('1 pending')).toBeTruthy()
   expect(screen.queryByText('Raw output viewer')).toBeNull()
+})
+
+it('publishes and unpublishes the selected range', async () => {
+  api.setStudentPortal.mockResolvedValueOnce({ available: true, published: true, url: 'https://student.example/event/one/' })
+    .mockResolvedValueOnce({ available: true, published: false })
+  open()
+  const button = screen.getByRole('switch', { name: 'Public student portal' })
+  await waitFor(() => expect(button.disabled).toBe(false))
+  await userEvent.click(button)
+  expect(api.setStudentPortal).toHaveBeenCalledWith('range-one', true)
+  expect(button.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('link', { name: 'Open student portal ↗' }).getAttribute('href'))
+    .toBe('https://student.example/event/one/')
+  await userEvent.click(button)
+  expect(api.setStudentPortal).toHaveBeenCalledWith('range-one', false)
+  expect(button.getAttribute('aria-checked')).toBe('false')
 })
 
 it('renders the engine round record as its round number', () => {

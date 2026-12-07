@@ -141,6 +141,7 @@ the graceful stop so an open SSE stream cannot make systemd time out and abort t
 | `GET /api/nodes`, `PUT /api/nodes` | the node catalog (masked — tokens are write-only) |
 | `POST /api/runs` | submit `{comp_id, action, engine_ref?, teams?, scoring_vmid?, team_identifiers?, engine_mgmt_ip?, nodes?, engine_node?, team_node?, params?}` |
 | `GET /api/runs`, `GET /api/runs/{id}` | run records (`state`, `stage`, timings, rc) |
+| `GET\|PUT /api/ranges/{id}/student-portal` | publication state and toggle for the range |
 | `GET /api/ranges` | ranges derived from run workspaces (state, retire, runs) |
 | `POST /api/runs/{id}/cancel` | kill the run's process group |
 | `POST /api/runs/{id}/pause` | hold a deploy at its next phase boundary (`{run, detail}`) |
@@ -168,6 +169,29 @@ own output; Teams: the range's teams, boxes and redeploy actions; Infrastructure
 networks, boxes and machines from the inventory; Evidence: collected files grouped by the run
 that produced them; `/scrims/{id}` redirects here), and the per-competition editor under
 `/c/{id}`.
+
+## Public student portal
+
+Set `TEZ_STUDENT_PORTAL_HOST=tez.dawgsec.com` and `TEZ_STUDENT_PORTAL_PORT=8660` on the
+dashboard container. Leaving the hostname empty disables the student listener. Configure a
+Cloudflare Tunnel public hostname for `tez.dawgsec.com` with the HTTP origin
+`http://127.0.0.1:8660`. Run the connector in the dashboard container's network namespace
+so it can reach the loopback port. Keep the dashboard listener on its private network.
+The published hostname must preserve its Host header and allow HTTPS and WebSocket traffic.
+For a locally managed connector, use the [example ingress](deploy/student-tunnel.example.yml).
+[Cloudflare Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/)
+
+Deploy with `portal 1` and an engine ref that supports the student origin. Set the private
+`TEZ_PUBLIC_URL` to the dashboard address range engines can reach for reset sync. In a deployed
+range's **Overview**, turn on **Public student portal**. Publish a single range per competition.
+The dashboard checks the origin's run identity over SSH before enabling it. It uses the engine
+driver's recorded SSH key and known-hosts file. Unpublishing ends public console sessions and
+removes the event from the chooser.
+
+Before public rollout, rotate any credentials disclosed during planning. Stage two published
+competitions with the same team numbers and verify their logins, packets, resets and WebSocket
+consoles over the HTTPS Tunnel hostname. Unpublish one while its console is open and check that
+it disconnects. Confirm the public hostname has no dashboard API, MCP, or white-team routes.
 
 ## Deploy, then start
 

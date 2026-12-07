@@ -1,5 +1,8 @@
 fastapi
 uvicorn
+asyncssh
+httpx
+websockets>=15
 mcp
 python-dotenv
 # engine driver deps — the drivers run under the service's interpreter

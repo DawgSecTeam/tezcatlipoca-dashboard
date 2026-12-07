@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS requests (
     created_ts REAL NOT NULL,
     UNIQUE (range_key, portal_id)
 );
+CREATE TABLE IF NOT EXISTS student_publications (
+    comp_id TEXT PRIMARY KEY, range_key TEXT NOT NULL UNIQUE,
+    run_id TEXT NOT NULL, id TEXT NOT NULL UNIQUE, title TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS range_tokens (
     token TEXT PRIMARY KEY, range_key TEXT NOT NULL, comp_id TEXT NOT NULL,
     created_ts REAL NOT NULL
@@ -275,6 +279,25 @@ class Store:
                 "SELECT * FROM requests WHERE approved_run = ?", (run_id,)).fetchall()
         return [dict(r) for r in rows]
 
+    def student_publications(self):
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM student_publications ORDER BY title").fetchall()
+        return [dict(row) for row in rows]
+
+    def publish_student_range(self, comp_id, range_key, run_id, publication, title):
+        range_key = str(Path(range_key).resolve())
+        with self._lock, self._db:
+            self._db.execute("INSERT OR IGNORE INTO student_publications VALUES (?, ?, ?, ?, ?)",
+                             (comp_id, range_key, run_id, publication, title))
+            row = self._db.execute(
+                "SELECT * FROM student_publications WHERE comp_id = ?", (comp_id,)).fetchone()
+        return dict(row) if row and (row["range_key"], row["run_id"]) == (range_key, run_id) else None
+
+    def unpublish_student_range(self, range_key):
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM student_publications WHERE range_key = ?",
+                             (str(Path(range_key).resolve()),))
+
     # ---- per-range ops tokens (what a deployed portal presents at /api/ops/*) ----
 
     def mint_range_token(self, range_key, comp_id):
@@ -338,6 +361,7 @@ class Store:
                 "VALUES (?,?,?,?)", (str(Path(range_key).resolve()), comp_id, by, time.time()))
             self._db.commit()
         # Retirement closes the portal channel and its outstanding requests with it.
+        self.unpublish_student_range(range_key)
         self.revoke_range_token(range_key)
         self.close_requests_for_range(range_key)
         return self.get_range_retire(range_key)

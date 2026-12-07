@@ -1143,6 +1143,7 @@ class RunManager:
         # portal kept pushing reset requests) and resolve the requests it can never action.
         if state == "succeeded" and run.get("action") == "destroy":
             key = ranges.range_key(run)
+            self.store.unpublish_student_range(key)
             self.store.revoke_range_token(key)
             self.store.close_requests_for_range(key)
         # A deploy that failed holding recorded VMs poisons its own retry: the next

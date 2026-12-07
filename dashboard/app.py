@@ -22,6 +22,7 @@ from dashboard.mcp_server import build_mcp
 from dashboard.ranges import build_range_board, build_ranges, origin_run, range_detail
 from dashboard.runner import RunManager, RunRefused, artifacts_root
 from dashboard.store import Store
+from dashboard.student_portal import register as register_student_portal
 
 logger = logging.getLogger(__name__)
 
@@ -85,10 +86,12 @@ def create_app():
             async with mcp.session_manager.run():
                 yield
         finally:
+            _app.state.close_student_tunnels()
             logger.info("dashboard stopping")
 
     app = FastAPI(title="tezcatlipoca-dashboard", lifespan=lifespan)
     app.add_middleware(auth.BearerAuth)
+    register_student_portal(app, store)
     app.router.routes.extend(comps_api.app.router.routes)
 
     @app.exception_handler(Exception)

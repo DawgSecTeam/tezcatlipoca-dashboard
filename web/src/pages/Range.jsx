@@ -164,6 +164,39 @@ function RangeFacts({ range, summary }) {
   </Card>
 }
 
+function StudentPortal({ range }) {
+  const [view, setView] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    let active = true
+    api.studentPortal(range.id).then((data) => { if (active) setView(data) })
+      .catch((err) => { if (active) setError(err) })
+    return () => { active = false }
+  }, [range.id, range.state])
+
+  if (range.state !== 'live' && !view?.published) return null
+  const change = async () => {
+    setBusy(true)
+    setError(null)
+    try { setView(await api.setStudentPortal(range.id, !view.published)) }
+    catch (err) { setError(err) }
+    finally { setBusy(false) }
+  }
+  return <Card className="space-y-2 p-5">
+    <div className="flex items-center justify-between gap-3">
+      <h2 className="text-sm font-semibold">Public student portal</h2>
+      <Button role="switch" aria-label="Public student portal" aria-checked={!!view?.published}
+        onClick={change} disabled={busy || !(view?.available || view?.published)}>
+        {view?.published ? 'Published' : 'Unpublished'}
+      </Button>
+    </div>
+    <ErrorBanner error={error} />
+    {view?.url && <a href={view.url} target="_blank" rel="noreferrer" className="text-sm text-accent hover:underline">Open student portal ↗</a>}
+    {view && !view.available && !view.published && <p className="text-xs text-muted">Public access is unavailable for this range.</p>}
+  </Card>
+}
+
 function RangeOverview({ range, competition, onSubmitted, refresh, disabled, onDestroyLeftovers }) {
   const summary = detailSummary(range)
   const issues = rangeIssues(summary).filter((issue) => issue.kind !== 'requests')
@@ -198,6 +231,7 @@ function RangeOverview({ range, competition, onSubmitted, refresh, disabled, onD
         <TeamsGlance range={range} summary={summary} />
       </div>
       <aside className="min-w-0 space-y-5 xl:sticky xl:top-6">
+        <StudentPortal key={range.id} range={range} />
         <RangeFacts range={range} summary={summary} />
         <Card className="p-5">
           <div className="mb-1.5 flex items-center justify-between">

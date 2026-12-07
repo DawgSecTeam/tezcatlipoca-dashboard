@@ -1,0 +1,6 @@
+tunnel: <student-tunnel-uuid>
+credentials-file: <path-to-connector-credentials>
+ingress:
+  - hostname: tez.dawgsec.com
+    service: http://127.0.0.1:8660
+  - service: http_status:404

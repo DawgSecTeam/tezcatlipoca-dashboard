@@ -119,6 +119,14 @@ def port():
     return int(os.environ.get("TEZ_DASHBOARD_PORT") or "8787")
 
 
+def student_portal_host():
+    return os.environ.get("TEZ_STUDENT_PORTAL_HOST", "").strip().lower()
+
+
+def student_portal_port():
+    return int(os.environ.get("TEZ_STUDENT_PORTAL_PORT", "8660"))
+
+
 def public_url():
     """The base URL a DEPLOYED PORTAL (on an engine VM) reaches this service at.
 
