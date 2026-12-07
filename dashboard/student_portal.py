@@ -7,7 +7,7 @@ import re
 import secrets
 from contextlib import suppress
 from http.cookies import SimpleCookie
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import asyncssh
 import httpx
@@ -105,7 +105,8 @@ def register(private, store):
 
     def published_view(row, available):
         return {"available": available, "published": bool(row),
-                "url": f"https://{config.student_portal_host()}/event/{row['id']}/" if row and config.student_portal_host() else ""}
+                "url": (f"https://{config.student_portal_host()}/event/{row['id']}/"
+                        if row and config.student_portal_host() else f"/event/{row['id']}/" if row else "")}
 
     def close_all():
         for tunnel in tunnels.values():
@@ -122,8 +123,7 @@ def register(private, store):
         state = estate.load_flat(rng["key"])
         row = next((p for p in store.student_publications()
                     if p["range_key"] == rng["key"] and p["run_id"] == state.get("run_id")), None)
-        available = bool(config.student_portal_host() and rng["state"] == "live"
-                         and origin_for(state, state.get("run_id")))
+        available = bool(rng["state"] == "live" and origin_for(state, state.get("run_id")))
         return published_view(row, available)
 
     @private.put("/api/ranges/{range_id}/student-portal")
@@ -176,7 +176,8 @@ def register(private, store):
 
     def origin_headers(publication, key, request=None):
         headers = {"x-tez-student-event": publication, "x-tez-student-key": key,
-                   "x-tez-student-origin": f"https://{config.student_portal_host()}"}
+                   "x-tez-student-origin": (request.headers.get("origin") if request else None)
+                   or (f"https://{config.student_portal_host()}" if config.student_portal_host() else "")}
         if request is None:
             return headers
         ip = request.headers.get("cf-connecting-ip", "")
@@ -189,17 +190,15 @@ def register(private, store):
                 headers["cookie"] = f"{ORIGIN_COOKIE}={cookie}"
         return headers
 
-    def public_host(request):
-        host = config.student_portal_host()
-        return bool(host and request.headers.get("host", "").lower() in (host, f"{host}:443"))
-
     def same_origin(request):
-        return request.headers.get("origin") == f"https://{config.student_portal_host()}"
+        origin = request.headers.get("origin")
+        if not origin:
+            return True
+        parsed = urlsplit(origin)
+        return parsed.scheme == "https" and parsed.netloc.lower() == request.headers.get("host", "").lower()
 
     @public.middleware("http")
     async def public_headers(request, call_next):
-        if not public_host(request):
-            return Response(status_code=404)
         response = await call_next(request)
         response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "same-origin",
                                  "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"})
@@ -281,7 +280,7 @@ def register(private, store):
     @public.websocket("/event/{publication}/console/ws/{relay}")
     async def console(websocket: WebSocket, publication: str, relay: str):
         entry = live().get(publication)
-        if (not entry or not public_host(websocket) or not same_origin(websocket)
+        if (not entry or not same_origin(websocket)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]+", relay)):
             await websocket.close(code=4403)
             return

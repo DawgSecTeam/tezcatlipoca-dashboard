@@ -172,9 +172,9 @@ that produced them; `/scrims/{id}` redirects here), and the per-competition edit
 
 ## Public student portal
 
-Set `TEZ_STUDENT_PORTAL_HOST=tez.dawgsec.com` and `TEZ_STUDENT_PORTAL_PORT=8660` on the
-dashboard container. Leaving the hostname empty disables the student listener. Configure a
-Cloudflare Tunnel public hostname for `tez.dawgsec.com` with the HTTP origin
+Set `TEZ_STUDENT_PORTAL_PORT=8660` on the dashboard container. The student listener accepts
+requests for any hostname; `TEZ_STUDENT_PORTAL_HOST` is optional and only supplies a preferred
+link in the operator UI. Configure a Cloudflare Tunnel public hostname with the HTTP origin
 `http://127.0.0.1:8660` when the connector shares the dashboard's network namespace.
 For a connector on another host, set `TEZ_STUDENT_PORTAL_BIND` to the dashboard's private
 address or `0.0.0.0` and use the dashboard's reachable address as the Tunnel origin.

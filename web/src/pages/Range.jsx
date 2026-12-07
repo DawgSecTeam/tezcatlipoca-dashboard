@@ -192,7 +192,9 @@ function StudentPortal({ range }) {
       </Button>
     </div>
     <ErrorBanner error={error} />
-    {view?.url && <a href={view.url} target="_blank" rel="noreferrer" className="text-sm text-accent hover:underline">Open student portal ↗</a>}
+    {view?.url && (view.url.startsWith('/')
+      ? <p className="text-sm text-muted">Public path: <code>{view.url}</code></p>
+      : <a href={view.url} target="_blank" rel="noreferrer" className="text-sm text-accent hover:underline">Open student portal ↗</a>)}
     {view && !view.available && !view.published && <p className="text-xs text-muted">Public access is unavailable for this range.</p>}
   </Card>
 }
