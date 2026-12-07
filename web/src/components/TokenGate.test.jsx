@@ -47,7 +47,7 @@ it('a 401 opens the dialog but never clears the stored token', async () => {
   // ...but the stored token survives: a wrong-but-typed token is worth keeping, and no
   // 401 path may delete it.
   expect(localStorage.getItem('tez-token')).toBe('keep-me')
-  fireEvent.click(screen.getByRole('button', { name: '✕' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   expect(localStorage.getItem('tez-token')).toBe('keep-me')
   expect(events.length).toBe(0) // merely seeing a 401 refetches nothing
 })

@@ -6,7 +6,9 @@ import ipaddress
 import re
 import secrets
 from contextlib import suppress
+from functools import lru_cache
 from http.cookies import SimpleCookie
+from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import asyncssh
@@ -25,6 +27,16 @@ GETS = {"", "packet", "healthz", "api/me", "api/packet", "api/requests"}
 IO_ERRORS = (asyncssh.Error, httpx.HTTPError, OSError, TimeoutError)
 ORIGIN_COOKIE = "tez_portal"
 PUBLIC_COOKIE = "tez_student"
+TOKENS_CSS = Path(__file__).resolve().parents[1] / "web" / "src" / "ui-kit" / "tokens.css"
+
+
+@lru_cache(maxsize=1)
+def _chooser_tokens() -> str:
+    if not TOKENS_CSS.exists():
+        return ""
+    text = TOKENS_CSS.read_text(encoding="utf-8")
+    blocks = re.findall(r":root(?:\[data-theme=dark\])?\s*\{[^}]*\}", text)
+    return "\n".join(blocks)
 
 
 class PublicationBody(BaseModel):
@@ -209,24 +221,126 @@ def register(private, store):
         options = "".join(
             f'<option value="{row["id"]}">{html.escape(row["title"])}</option>'
             for row, _origin in live().values())
-        picker = (f'<form action="/event" method="get"><label for="competition">Competition</label>'
-                  f'<select name="competition" id="competition" required><option value="">Choose a competition</option>'
-                  f'{options}</select><button>Continue</button></form>'
-                  if options else "<p>No competitions are published.</p>")
+        picker = (
+            '<form action="/event" method="get" class="form">'
+            '<label class="label" for="competition">Competition</label>'
+            '<select class="field" name="competition" id="competition" required>'
+            '<option value="">Choose a competition</option>'
+            f'{options}</select>'
+            '<div class="actions"><button class="btn btn-primary" type="submit">Continue</button></div>'
+            '</form>'
+            if options else '<p class="empty">No competitions are published right now.</p>')
+        tokens = _chooser_tokens()
         return f"""<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Student portal</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student portal · tezcatlipoca</title>
 <style>
-  :root {{ color-scheme: light dark; font: 16px system-ui; color: CanvasText; background: Canvas }}
-  main {{ max-width: 27rem; margin: 12vh auto 0; padding: 1.5rem }}
-  h1 {{ margin: 0 0 1.5rem; letter-spacing: -.04em }}
-  form {{ display: grid; gap: .75rem }}
-  label {{ font-weight: 600 }}
-  select, button {{ min-height: 2.75rem; border: 1px solid GrayText; border-radius: .5rem;
-    background: Canvas; color: CanvasText; padding: .5rem .75rem; font: inherit }}
-  button {{ justify-self: end; background: CanvasText; color: Canvas; font-weight: 600; cursor: pointer }}
+{tokens}
+  *, *::before, *::after {{ box-sizing: border-box; }}
+  html, body {{ margin: 0; min-height: 100%; background: var(--bg, Canvas); color: var(--fg, CanvasText);
+    font-family: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased; transition: background-color .15s, color .15s; }}
+  .shell {{ width: min(100%, 42rem); margin: 0 auto; padding: 1.5rem 1.25rem 3.5rem; }}
+  .topbar {{ display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding-bottom: .75rem; margin-bottom: 2.5rem; border-bottom: 1px solid var(--line, #e4e7ec); }}
+  .brand {{ display: flex; align-items: center; gap: .5rem; font-size: .875rem; font-weight: 600;
+    letter-spacing: -.01em; color: var(--fg, CanvasText); text-decoration: none; }}
+  .head {{ margin-bottom: 1.5rem; }}
+  h1 {{ margin: 0; font-family: 'Fraunces Variable', ui-serif, Georgia, serif; font-weight: 600;
+    font-size: clamp(1.85rem, 4vw, 2.25rem); letter-spacing: -.02em; line-height: 1.15; }}
+  .sub {{ margin: .45rem 0 0; font-size: .875rem; color: var(--muted, GrayText); }}
+  .panel {{ border-radius: 20px; border: 1px solid var(--edge, #e2e5eb); background: var(--surface, Canvas);
+    box-shadow: var(--shadow-float, none); padding: 1.5rem; }}
+  .form {{ display: grid; gap: .75rem; }}
+  .label {{ display: block; font-size: .6875rem; font-weight: 600; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--faint, GrayText); }}
+  .field {{ width: 100%; min-height: 2.75rem; border-radius: 12px; border: 1px solid var(--edge, #e2e5eb);
+    background: var(--sunken, Canvas); color: var(--fg, CanvasText); padding: .5rem .75rem;
+    font: inherit; font-size: .875rem; }}
+  .field:focus {{ outline: none; border-color: var(--accent, #0d7a6f); background: var(--surface, Canvas);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent, #0d7a6f) 20%, transparent); }}
+  .actions {{ display: flex; justify-content: flex-end; padding-top: .5rem; }}
+  .btn {{ display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+    border-radius: 9999px; border: 1px solid var(--edge, #e2e5eb); background: var(--surface, Canvas);
+    color: var(--fg, CanvasText); padding: .5rem 1.1rem; font: inherit; font-size: .875rem;
+    font-weight: 500; cursor: pointer; transition: background-color .15s, border-color .15s, transform .15s; }}
+  .btn:hover {{ transform: translateY(-1px); }}
+  .btn-primary {{ border-color: transparent; background: var(--accent, #0d7a6f); color: var(--accent-fg, #fff);
+    box-shadow: var(--shadow-tile, none); }}
+  .btn-primary:hover {{ opacity: .92; }}
+  .btn-icon {{ width: 2.25rem; height: 2.25rem; padding: 0; border-color: transparent; background: transparent;
+    color: var(--muted, GrayText); box-shadow: none; }}
+  .btn-icon:hover {{ transform: none; background: var(--sunken, Canvas); color: var(--fg, CanvasText); }}
+  .empty {{ margin: 0; font-size: .875rem; color: var(--muted, GrayText); }}
 </style>
-<main><h1>Student portal</h1>{picker}</main></html>"""
+<script>
+(function(){{
+  var KEY='tez-theme';
+  function sys(){{ return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }}
+  function pref(){{ try {{ var v=localStorage.getItem(KEY); return (v==='light'||v==='dark') ? v : 'system'; }} catch(e) {{ return 'system'; }} }}
+  function apply(p){{
+    var r = p === 'system' ? sys() : p;
+    document.documentElement.dataset.theme = r;
+    document.documentElement.dataset.themePref = p;
+  }}
+  apply(pref());
+  window.__tezTheme = {{ KEY: KEY, sys: sys, pref: pref, apply: apply }};
+}})();
+</script>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="var(--fg, currentColor)" />
+        <circle cx="12" cy="12" r="10" fill="none" stroke="var(--edge, currentColor)" stroke-width="1.2" opacity=".6" />
+        <path d="M6.2 13.2A6 6 0 0 1 13.2 6.2" fill="none" stroke="var(--accent, #0d7a6f)" stroke-width="2.2" stroke-linecap="round" />
+        <circle cx="15.6" cy="15.6" r="1.3" fill="var(--accent, #0d7a6f)" opacity=".55" />
+      </svg>
+      <span>tezcatlipoca</span>
+    </a>
+    <button id="theme-toggle" class="btn btn-icon" type="button" aria-label="Theme: System"></button>
+  </header>
+  <main>
+    <div class="head">
+      <h1>Student portal</h1>
+      <p class="sub">Select your competition to sign in and reach your team&rsquo;s boxes.</p>
+    </div>
+    <section class="panel">{picker}</section>
+  </main>
+</div>
+<script>
+(function(){{
+  var t = window.__tezTheme, btn = document.getElementById('theme-toggle');
+  if (!t || !btn) return;
+  var ORDER = ['system', 'light', 'dark'];
+  var LABELS = {{ system: 'System', light: 'Light', dark: 'Dark' }};
+  var ICONS = {{
+    system: '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="9.5" rx="1.5"/><path d="M7.5 16.5h5M10 13.5v3"/></svg>',
+    light: '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4"/></svg>',
+    dark: '<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M16 12.5A6.5 6.5 0 017.5 4a6.5 6.5 0 108.5 8.5z"/></svg>'
+  }};
+  function render(){{
+    var p = t.pref(), next = ORDER[(ORDER.indexOf(p) + 1) % ORDER.length];
+    var label = 'Theme: ' + LABELS[p] + ' (switch to ' + LABELS[next] + ')';
+    btn.title = label; btn.setAttribute('aria-label', label); btn.innerHTML = ICONS[p];
+  }}
+  btn.addEventListener('click', function(){{
+    var p = t.pref(), next = ORDER[(ORDER.indexOf(p) + 1) % ORDER.length];
+    try {{ if (next === 'system') localStorage.removeItem(t.KEY); else localStorage.setItem(t.KEY, next); }} catch(e) {{}}
+    t.apply(next); render();
+  }});
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(){{ if (t.pref() === 'system') t.apply('system'); }});
+  window.addEventListener('storage', function(e){{ if (e.key === t.KEY || e.key === null) {{ t.apply(t.pref()); render(); }} }});
+  render();
+}})();
+</script>
+</body>
+</html>"""
 
     @public.get("/event")
     async def select(competition: str):

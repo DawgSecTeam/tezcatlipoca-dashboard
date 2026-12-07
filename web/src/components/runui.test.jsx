@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@t
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, streamRunEvents } from '../api'
 import { Evidence, Timeline } from '../pages/Run'
-import { EventList, NewRunModal, ResetBoxModal, RunError, StageStrip, useRunActions, useRunEvents, useRunLog } from './runui'
+import { EventList, ResetBoxModal, RunError, StageStrip, useRunActions, useRunEvents, useRunLog } from './runui'
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn(), confirm: vi.fn() }))
 vi.mock('../api', () => ({
@@ -76,35 +76,6 @@ describe('range-scoped run actions', () => {
     })
     expect(close).toHaveBeenCalled()
     expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining(created.id))
-  })
-
-  it('constrains deploy-only NewRunModal and forwards the created record', async () => {
-    const submitted = vi.fn()
-    api.nodes.mockResolvedValue({ nodes: [{ name: 'node-a', node: 'pve-a', datastore: 'local', has_token: true }] })
-    render(<NewRunModal open comps={[{ id: 'comp-a', name: 'A' }]} initial={{ comp_id: 'comp-a', action: 'destroy' }} allowedActions={['deploy']} onSubmitted={submitted} onClose={vi.fn()} />)
-    expect(screen.getByText('Deploy range')).toBeTruthy()
-    expect(screen.queryByRole('option', { name: 'Destroy' })).toBeNull()
-    await screen.findByRole('checkbox', { name: /node-a/ })
-    fireEvent.click(screen.getByRole('button', { name: 'Deploy 2 teams' }))
-    await waitFor(() => expect(submitted).toHaveBeenCalledWith(created))
-    expect(api.submitRun).toHaveBeenCalledWith({
-      comp_id: 'comp-a', action: 'deploy', engine_ref: '', teams: 2, platform: 'proxmox',
-      scoring_vmid: null, engine_node: '', team_node: '', nodes: ['node-a'],
-    })
-  })
-
-  it('carries start-after-deploy and engine placement choices from the deploy form', async () => {
-    api.nodes.mockResolvedValue({ nodes: [{ name: 'node-a', node: 'pve-a', datastore: 'local', has_token: true }, { name: 'node-b', node: 'pve-b', datastore: 'local', has_token: false }] })
-    render(<NewRunModal open comps={[{ id: 'comp-a', name: 'A' }]} initial={{ comp_id: 'comp-a' }} allowedActions={['deploy']} onClose={vi.fn()} />)
-    await screen.findByRole('checkbox', { name: /node-b/ })
-    fireEvent.click(screen.getByRole('checkbox', { name: /Start scoring right after the deploy/ }))
-    fireEvent.change(screen.getByLabelText('Engine node'), { target: { value: 'node-a' } })
-    fireEvent.click(screen.getByRole('button', { name: /Deploy/ }))
-    await waitFor(() => expect(api.submitRun).toHaveBeenCalled())
-    const body = api.submitRun.mock.calls[0][0]
-    expect(body.params).toEqual({ start_after_deploy: true })
-    expect(body.engine_node).toBe('node-a')
-    expect(body.nodes).toEqual(['node-a', 'node-b'])
   })
 })
 

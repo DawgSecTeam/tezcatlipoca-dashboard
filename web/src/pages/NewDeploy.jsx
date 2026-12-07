@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import TopNav from '../components/Nav'
-import { derivedBoxVmids, engineVmidConflict } from '../components/DeployPanel'
-import { Button, Card, ErrorBanner, Field, Modal, inputCls } from '../components/ui'
+import { derivedBoxVmids, engineVmidConflict } from '../deployMath'
+import { Button, Card, ErrorBanner, Field, Modal, SegmentedControl, inputCls } from '../components/ui'
 import { Icon, PageHeader, Stepper, agoMs, fmtMem, useToast } from '../components/kit'
 import { ACTION_LABEL } from '../components/runui'
 
@@ -42,26 +42,12 @@ const INITIAL_FORM = {
 }
 
 function TriToggle({ value, onChange, defaultLabel, labels = ['Enable', 'Disable'], values = ['1', '0'] }) {
-  const opts = [
-    ['default', defaultLabel],
-    [values[0], labels[0]],
-    [values[1], labels[1]],
-  ]
   return (
-    <div className="inline-flex rounded-lg border border-line bg-sunken/60 p-0.5">
-      {opts.map(([v, label]) => (
-        <button
-          key={v}
-          type="button"
-          onClick={() => onChange(v)}
-          aria-pressed={value === v}
-          className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-            value === v ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'
-          }`}>
-          {label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      value={value}
+      onChange={onChange}
+      options={[['default', defaultLabel], [values[0], labels[0]], [values[1], labels[1]]]}
+    />
   )
 }
 
@@ -277,7 +263,7 @@ export default function NewDeploy() {
   }
 
   return (
-    <main className="range-container pb-12">
+    <main className="page-shell pb-12">
       <TopNav />
       <PageHeader
         title="New deploy"

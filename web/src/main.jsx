@@ -1,9 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
 import './index.css'
 import { initTheme } from './components/ui'
 import { ConfirmProvider, ToastProvider } from './components/kit'
+import { NAV_ITEMS } from './components/WorkspaceShell'
 import TokenGate from './components/TokenGate'
 import Live from './pages/Live'
 import NewDeploy from './pages/NewDeploy'
@@ -28,10 +29,8 @@ function NotFound() {
       <p className="mt-3 text-sm leading-relaxed text-muted">
         There is no page at <span className="font-mono text-xs">{window.location.pathname}</span>.
       </p>
-      <p className="mt-4 flex justify-center gap-3">
-        <a className="btn" href="/">Active ranges</a>
-        <a className="btn" href="/runs">Runs</a>
-        <a className="btn" href="/comps">Competitions</a>
+      <p className="mt-4 flex flex-wrap justify-center gap-3">
+        {NAV_ITEMS.map(([to, label]) => <Link key={to} className="btn" to={to}>{label}</Link>)}
       </p>
     </div>
   )

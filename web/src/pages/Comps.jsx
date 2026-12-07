@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
 import TopNav from '../components/Nav'
-import { Button, Card, ErrorBanner, Field, Modal, SearchInput, inputCls } from '../components/ui'
+import { Button, Card, ErrorBanner, Field, FilterPills, Modal, SearchInput, SegmentedControl, inputCls } from '../components/ui'
 import { DifficultyMeter, EmptyState, Icon, PageHeader, timeAgo, useSlashFocus } from '../components/kit'
 
 const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
@@ -112,25 +112,22 @@ export default function Comps() {
 
       <Card className="rise rise-1 mb-5 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button onClick={() => setOnlyLive(false)} aria-pressed={!onlyLive}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${!onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
-            All
-            {comps && <span className="rounded-full bg-sunken px-1.5 py-0.5 text-[10px] tabular-nums text-faint">{comps.length}</span>}
-          </button>
-          <button onClick={() => setOnlyLive(true)} aria-pressed={onlyLive}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${onlyLive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'}`}>
-            Range up
-            {comps && <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${liveCount ? 'bg-accent-soft text-accent' : 'bg-sunken text-faint'}`}>{liveCount}</span>}
-          </button>
+          <FilterPills
+            aria-label="Filter competitions"
+            value={onlyLive ? 'live' : 'all'}
+            onChange={(v) => setOnlyLive(v === 'live')}
+            options={[
+              { value: 'all', label: 'All', count: comps ? comps.length : null },
+              { value: 'live', label: 'Range up', count: comps ? liveCount : null },
+            ]}
+          />
           <span className="mx-1 hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
-          <div className="flex items-center gap-0.5 rounded-full border border-line bg-sunken/50 p-0.5">
-            {[['recent', 'Recent'], ['live', 'Live first'], ['name', 'A–Z']].map(([k, l]) => (
-              <button key={k} onClick={() => setSort(k)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition ${sort === k ? 'bg-surface font-semibold text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
-                {l}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            aria-label="Sort competitions"
+            value={sort}
+            onChange={setSort}
+            options={[['recent', 'Recent'], ['live', 'Live first'], ['name', 'A–Z']]}
+          />
         </div>
         <SearchInput inputRef={searchRef} value={q} onChange={setQ} placeholder="Search name, folder, or scenario…" hotkey="/" className="w-full sm:w-72" />
       </Card>

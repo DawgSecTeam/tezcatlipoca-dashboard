@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
 import TopNav from '../components/Nav'
-import { Button, Card, ErrorBanner, SearchInput } from '../components/ui'
+import { Button, Card, ErrorBanner, FilterPills, SearchInput } from '../components/ui'
 import { EmptyState, Icon, agoMs, useSlashFocus, useTick } from '../components/kit'
-import { ACTION_LABEL, NewRunModal, stageProgress } from '../components/runui'
+import { ACTION_LABEL, stageProgress } from '../components/runui'
 import { filterCounts, filterRanges, heroStatus, rangeIssues, rangeTitle, reconcileBoard, scoringChip, shortRangeId } from '../rangeView'
 
 const DOT = { danger: 'bg-danger', active: 'animate-pulse bg-accent', ok: 'bg-accent', muted: 'bg-faint/50' }
@@ -216,13 +216,11 @@ function RetiredList({ retired }) {
 
 export default function Live() {
   const [ranges, setRanges] = useState(null)
-  const [comps, setComps] = useState([])
   const [error, setError] = useState(null)
   const [updated, setUpdated] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const [deploy, setDeploy] = useState(false)
   const [queue, setQueue] = useState(null) // GET /api/runs: the authority for run states
   const search = useRef(null)
   useSlashFocus(search)
@@ -248,7 +246,6 @@ export default function Live() {
     const unwatch = onTokenChanged(refresh)
     return () => { active = false; clearInterval(timer); unwatch() }
   }, [attempt])
-  useEffect(() => { api.comps().then(setComps).catch(() => {}) }, [])
   useEffect(() => { document.title = 'Active ranges · tezcatlipoca' }, [])
   const board = reconcileBoard(ranges || [], queue)
   const counts = filterCounts(board)
@@ -256,7 +253,7 @@ export default function Live() {
   const retired = (ranges || []).filter((range) => range.state === 'retired')
 
   return (
-    <main className="range-container">
+    <main className="page-shell">
       <TopNav actions={<Link to="/deploy" className="btn btn-primary"><Icon name="plus" />Deploy range</Link>} />
       <div className="rise mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -273,23 +270,16 @@ export default function Live() {
       <ErrorBanner error={error} onRetry={() => setAttempt((n) => n + 1)} />
 
       <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-1" aria-label="Filter ranges">
-          {[['all', 'All active'], ['attention', 'Needs attention'], ['operating', 'Operating']].map(([value, label]) => (
-            <button key={value} onClick={() => setFilter(value)} aria-pressed={filter === value} aria-label={label}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                filter === value ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'
-              }`}>
-              {label}
-              {ranges && (
-                <span className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
-                  value === 'attention' && counts.attention
-                    ? 'bg-danger-soft text-danger'
-                    : filter === value ? 'bg-surface/80 text-accent' : 'bg-sunken text-faint'
-                }`}>{counts[value]}</span>
-              )}
-            </button>
-          ))}
-        </div>
+        <FilterPills
+          aria-label="Filter ranges"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: 'All active', count: ranges ? counts.all : null },
+            { value: 'attention', label: 'Needs attention', count: ranges ? counts.attention : null, tone: 'danger' },
+            { value: 'operating', label: 'Operating', count: ranges ? counts.operating : null },
+          ]}
+        />
         <SearchInput value={query} onChange={setQuery} inputRef={search} placeholder="Search ranges, nodes, addresses…" hotkey="/" className="w-full sm:w-72" />
       </Card>
 
@@ -315,8 +305,6 @@ export default function Live() {
       </p>
 
       {!!retired.length && <RetiredList retired={retired} />}
-
-      <NewRunModal open={deploy} onClose={() => setDeploy(false)} comps={comps} allowedActions={['deploy']} initial={{ action: 'deploy' }} onSubmitted={() => setAttempt((n) => n + 1)} />
     </main>
   )
 }

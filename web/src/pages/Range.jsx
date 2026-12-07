@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import TopNav from '../components/Nav'
-import Bell from '../components/Bell'
+import WorkspaceShell from '../components/WorkspaceShell'
 import { Button, Card, ErrorBanner, Spinner } from '../components/ui'
-import { EmptyState, Icon, Logo, agoMs, copyText, fmtSpan, useConfirm, useTick, useToast } from '../components/kit'
+import { EmptyState, Icon, agoMs, copyText, fmtSpan, useConfirm, useTick, useToast } from '../components/kit'
 import { ACTION_LABEL, LogTail, ResetBoxModal, StageRail, StageStrip, StatePill, stagesFor, useRunActions, useRunEvents, useRunLog } from '../components/runui'
 import { parseLog, phaseMarks } from '../components/logtex'
 import RangeCommandBar from '../components/RangeCommandBar'
@@ -41,7 +41,7 @@ const miniCls = ({ isActive }) =>
     isActive ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-sunken hover:text-fg'
   }`
 
-function ActionsMenu({ onDestroy }) {
+function ActionsMenu({ onDestroy, onRetire, canDestroy, canRetire }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   useEffect(() => {
@@ -52,10 +52,12 @@ function ActionsMenu({ onDestroy }) {
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key) }
   }, [open])
+  if (!canDestroy && !canRetire) return null
   return <div className="relative" ref={box}>
-    <Button aria-label="More range actions" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="!px-2.5 !py-1.5"><Icon name="dots" /></Button>
-    {open && <div className="panel absolute right-0 z-20 mt-1.5 w-56 p-1.5 shadow-md">
-      <Button variant="ghost" className="w-full !justify-start text-danger hover:!bg-danger-soft/60 hover:!text-danger" onClick={() => { setOpen(false); onDestroy() }}><Icon name="trash" />Destroy this range…</Button>
+    <Button type="button" aria-label="More range actions" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="!px-2.5 !py-1.5"><Icon name="dots" /></Button>
+    {open && <div className="panel absolute right-0 z-20 mt-1.5 w-56 space-y-0.5 p-1.5 shadow-md">
+      {canDestroy && <Button type="button" variant="ghost" className="w-full !justify-start text-danger hover:!bg-danger-soft/60 hover:!text-danger" onClick={() => { setOpen(false); onDestroy() }}><Icon name="trash" />Destroy this range…</Button>}
+      {canRetire && <Button type="button" variant="ghost" className="w-full !justify-start text-muted hover:!text-fg" onClick={() => { setOpen(false); onRetire() }}><Icon name="clock" />Retire from board…</Button>}
     </div>}
   </div>
 }
@@ -341,7 +343,7 @@ function RangeActivity({ range, refresh }) {
   )
 }
 
-function RangeSidebar({ range, summary, competition, activeRun, section }) {
+function RangeSidebarParts({ range, summary, competition, activeRun, section }) {
   const view = competition.view
   const noEngine = range.has_recorded_vms === false && range.state !== 'building'
   const scoringState = view?.state
@@ -355,24 +357,9 @@ function RangeSidebar({ range, summary, competition, activeRun, section }) {
       : range.deploy_failed ? RANGE_CLS.failed
         : RANGE_CLS[range.state] || 'bg-sunken text-muted'
 
-  return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-edge bg-surface lg:h-full lg:w-64 lg:border-b-0 lg:border-r">
-      {/* Brand + global navigation (matches CompLayout shell) */}
-      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <Link to="/" className="flex items-center gap-2 text-fg transition hover:opacity-85" title="Active ranges">
-          <Logo className="h-5 w-5" />
-          <span className="text-sm font-semibold tracking-tight">tezcatlipoca</span>
-        </Link>
-        <Bell />
-      </div>
-
-      <div className="border-b border-line px-3 py-2.5">
-        <nav className="mb-2.5 flex items-center gap-1" aria-label="Sections">
-          <NavLink to="/" end className={miniCls}>Live</NavLink>
-          <NavLink to="/runs" className={miniCls}>Runs</NavLink>
-          <NavLink to="/comps" className={miniCls}>Comps</NavLink>
-        </nav>
-
+  return {
+    header: (
+      <>
         <Link to="/" className="mb-2 inline-flex items-center gap-1 text-[11px] font-medium text-faint transition hover:text-accent">
           <Icon name="back" className="h-3 w-3" />Active ranges
         </Link>
@@ -392,9 +379,9 @@ function RangeSidebar({ range, summary, competition, activeRun, section }) {
             Edit competition definition ↗
           </Link>
         )}
-      </div>
-
-      {/* Section navigation */}
+      </>
+    ),
+    nav: (
       <nav className="flex gap-1 overflow-x-auto p-2.5 lg:flex-1 lg:flex-col lg:overflow-y-auto" aria-label="Range sections">
         {SECTIONS.map(([path, label, icon]) => (
           <NavLink key={path} end to={`/ranges/${range.id}${path ? `/${path}` : ''}`} className={navCls}>
@@ -409,9 +396,9 @@ function RangeSidebar({ range, summary, competition, activeRun, section }) {
           </NavLink>
         ))}
       </nav>
-
-      {/* Persistent live status footer in the rail: on non-Overview tabs shows scoring/op status; on Overview shows counts */}
-      <div className="hidden border-t border-line px-4 py-3 text-xs lg:block">
+    ),
+    footer: (
+      <div className="text-xs">
         {activeRun ? (
           <Link to={`/ranges/${range.id}/activity?operation=${activeRun.id}`} className="flex items-center gap-2 font-medium text-accent hover:underline">
             <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent" />
@@ -431,8 +418,8 @@ function RangeSidebar({ range, summary, competition, activeRun, section }) {
           </span>
         )}
       </div>
-    </aside>
-  )
+    ),
+  }
 }
 
 export default function Range() {
@@ -450,7 +437,7 @@ export default function Range() {
   const onSubmitted = (run) => { if (run?.id) setSubmitted(run); reload() }
   useEffect(() => { setSubmitted(null); setReset(false) }, [rangeId])
   useEffect(() => { document.title = range ? `${rangeTitle(range)} · ${shortRangeId(range)} · tezcatlipoca` : 'Range · tezcatlipoca' }, [range])
-  if (!range) return <main className="range-container"><TopNav /><Link to="/" className="text-sm text-accent hover:underline">← Active ranges</Link><div className="mt-6">{error ? <ErrorBanner error={error} onRetry={refresh} /> : <div className="flex items-center gap-3 py-12 text-sm text-muted"><Spinner />Loading range…</div>}</div></main>
+  if (!range) return <main className="page-shell"><TopNav /><Link to="/" className="text-sm text-accent hover:underline">← Active ranges</Link><div className="mt-6">{error ? <ErrorBanner error={error} onRetry={refresh} /> : <div className="flex items-center gap-3 py-12 text-sm text-muted"><Spinner />Loading range…</div>}</div></main>
   const summary = detailSummary(range)
   const origin = range.runs.find((run) => run.id === range.deploy_run_id) || range.runs[0]
   const scopedInventory = { ...range.inventory, range: { ...range.inventory?.range, ...range, inventory: undefined, runs: undefined, requests: undefined } }
@@ -480,12 +467,26 @@ export default function Range() {
     catch (err) { toast(err.message, 'error') }
     finally { setPending(false) }
   }
+  const retire = async () => {
+    if (retired || pending) return
+    if (!(await confirm({
+      title: `Retire range ${shortRangeId(range)} from board?`,
+      body: 'Marks this range retired in the dashboard without running destroy. Use this when its VMs were already reclaimed outside the queue.',
+      confirm: 'Retire range',
+      danger: true,
+    }))) return
+    setPending(true)
+    try { await api.retireRange(range.key); reload(); toast('Range retired from board') }
+    catch (err) { toast(err.message, 'error') }
+    finally { setPending(false) }
+  }
   const currentSection = SECTIONS.find(([path]) => path === section)
   if (!currentSection) return <Navigate to={`/ranges/${rangeId}`} replace />
 
+  const rail = RangeSidebarParts({ range, summary, competition, activeRun, section })
+
   return (
-    <div className="flex min-h-screen flex-col lg:h-screen lg:flex-row">
-      <RangeSidebar range={range} summary={summary} competition={competition} activeRun={activeRun} section={section} />
+    <WorkspaceShell header={rail.header} nav={rail.nav} footer={rail.footer}>
       <main className="min-w-0 flex-1 overflow-auto">
         {/* Single slim workspace top bar: current section title + range actions */}
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-bg/90 px-5 py-3 backdrop-blur-sm lg:px-8">
@@ -497,9 +498,9 @@ export default function Range() {
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => submit('verify')} disabled={!usable || !deployBuilt} title={!deployBuilt ? notBuiltReason : undefined} className="!py-1.5 text-xs"><Icon name="check" className="h-3.5 w-3.5" />Verify range</Button>
             <Button onClick={() => setReset(true)} disabled={!usable || !deployBuilt || !range.inventory?.teams?.length} title={!deployBuilt ? notBuiltReason : undefined} className="!py-1.5 text-xs"><Icon name="box" className="h-3.5 w-3.5" />Reset a box</Button>
-            {canDestroy && (holdingLeftovers
+            {holdingLeftovers && canDestroy
               ? <Button variant="danger" onClick={() => submit('destroy')} disabled={pending || !!error} className="!py-1.5 text-xs"><Icon name="trash" className="h-3.5 w-3.5" />Destroy leftover VMs</Button>
-              : <ActionsMenu onDestroy={() => submit('destroy')} />)}
+              : <ActionsMenu canDestroy={canDestroy} canRetire={!retired && !pending} onDestroy={() => submit('destroy')} onRetire={retire} />}
           </div>
         </header>
 
@@ -519,7 +520,7 @@ export default function Range() {
 
         <ResetBoxModal open={reset} onClose={() => setReset(false)} run={origin} range={range} teams={range.inventory?.teams} onSubmitted={onSubmitted} disabled={!usable || !deployBuilt} />
       </main>
-    </div>
+    </WorkspaceShell>
   )
 }
 

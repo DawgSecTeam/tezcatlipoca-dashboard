@@ -84,6 +84,7 @@ export const api = {
   ranges: () => request('GET', '/ranges', undefined, { background: true }),
   rangeBoard: () => request('GET', '/ranges/board', undefined, { background: true }),
   range: (id) => request('GET', `/ranges/${enc(id)}`),
+  retireRange: (rangeKey, by = 'dashboard operator') => request('POST', '/ranges/retire', { range: rangeKey, by }),
   studentPortal: (id) => request('GET', `/ranges/${enc(id)}/student-portal`, undefined, { background: true }),
   setStudentPortal: (id, published) => request('PUT', `/ranges/${enc(id)}/student-portal`, { published }),
   // One range's deterministic triage answer (state + its runs' diagnoses). Same JSON the

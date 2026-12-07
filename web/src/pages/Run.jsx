@@ -7,7 +7,7 @@ import { api, onTokenChanged } from '../api'
 import { Button, Card, ErrorBanner, SearchInput, Spinner } from '../components/ui'
 import { Crumbs, Icon, agoMs, copyText, fmtSpan, toMs, useTick, useToast } from '../components/kit'
 import {
-  ACTION_LABEL, ArtifactPreview, LogView, NewRunModal, ResetBoxModal, RunError, StageStrip, StatePill, eventText,
+  ACTION_LABEL, ArtifactPreview, LogView, ResetBoxModal, RunError, StageStrip, StatePill, eventText,
   useRunActions, useRunEvents, useRunLog,
 } from '../components/runui'
 import RunTeams from '../components/RunTeams'
@@ -269,11 +269,9 @@ export default function Run() {
   const [run, setRun] = useState(null)
   const [comp, setComp] = useState(null)
   const [inventory, setInventory] = useState(null)
-  const [comps, setComps] = useState(null)
   const [events, setEvents] = useState([])
   const [err, setErr] = useState(null)
   const [attempt, setAttempt] = useState(0)
-  const [newRun, setNewRun] = useState(false)
   const [resetBox, setResetBox] = useState(null) // null = closed, {} | {team} = prefill
   const [diagnosis, setDiagnosis] = useState(null)
   const [timelineOpen, setTimelineOpen] = useState(true)
@@ -496,9 +494,9 @@ export default function Run() {
                 title={rangeBlockedReason}>
                 <Icon name="check" />Verify
               </Button>
-              <Button onClick={() => { setNewRun(true); api.comps().then(setComps).catch(() => {}) }}>
-                <Icon name="rocket" />New run (re-deploy)
-              </Button>
+              <Link to={`/deploy?comp=${encodeURIComponent(run.comp_id)}`} className="btn">
+                <Icon name="rocket" />New deploy
+              </Link>
               <Button onClick={() => setResetBox({})} disabled={rangeActionsBlocked}
                 title={rangeBlockedReason}>
                 <Icon name="box" />Reset a box…
@@ -539,12 +537,6 @@ export default function Run() {
       {tab === 'infrastructure' && <RunInfra run={run} comp={comp} inventory={inventory} />}
       {tab === 'evidence' && <Evidence runId={id} />}
 
-      <NewRunModal open={newRun} onClose={() => setNewRun(false)} comps={comps} allowedActions={['deploy']}
-        initial={{
-          comp_id: run.comp_id, action: 'deploy', engine_ref: run.engine_ref || '',
-          teams: range?.teams ?? run.params?.teams ?? 2, scoring_vmid: run.params?.scoring_vmid ?? '',
-        }}
-        onSubmitted={reload} />
       <ResetBoxModal open={resetBox !== null} onClose={() => setResetBox(null)} run={run} range={range}
         teams={inventory?.teams} initial={resetBox || {}} onSubmitted={reload}
         disabled={rangeActionsBlocked} />

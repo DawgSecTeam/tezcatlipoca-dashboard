@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { useComp } from './CompLayout'
 import Topology, { TopologyLegend } from '../components/Topology'
 import CompRanges from '../components/CompRanges'
-import DeployPanel, { RecentRuns } from '../components/DeployPanel'
 import { Button, Card, ErrorBanner, Field, inputCls } from '../components/ui'
-import { DifficultyMeter, Icon, PageHeader, useSaveHotkey, useToast } from '../components/kit'
+import { DifficultyMeter, Icon, PageHeader, agoMs, fmtMem, useSaveHotkey, useToast } from '../components/kit'
+import { ACTION_LABEL, StatePill } from '../components/runui'
 
 const KNOWN = [
   ['name', 'Name'], ['scenario', 'Scenario'], ['difficulty', 'Difficulty'],
@@ -74,6 +74,66 @@ function StatCard({ icon, n, label, hint, warn, to }) {
   )
 }
 
+function DeployCard({ comp }) {
+  const managed = comp.boxes
+  const sum = (k) => managed.reduce((a, b) => a + (Number(b[k]) || 0), 0)
+  const rows = [
+    ['Boxes / team', `${managed.length}`],
+    ['RAM / team', fmtMem(sum('memory_mb'))],
+    ['vCPU / team', `${sum('cpu')}`],
+  ]
+  return (
+    <Card className="rise rise-2 space-y-4 p-5">
+      <div>
+        <h2 className="text-sm font-semibold">Deploy range</h2>
+        <p className="mt-1 text-xs text-muted">Configure teams, target nodes or GCP, student portal, VPN, and red-team options.</p>
+      </div>
+      <div className="grid grid-cols-3 gap-2 rounded-field border border-line bg-sunken/50 p-2.5">
+        {rows.map(([k, v]) => (
+          <div key={k} className="text-center">
+            <div className="text-base font-semibold tabular-nums">{v}</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{k}</div>
+          </div>
+        ))}
+      </div>
+      <Link to={`/deploy?comp=${encodeURIComponent(comp.id)}`} className="btn btn-primary w-full">
+        <Icon name="rocket" />Configure &amp; deploy
+      </Link>
+    </Card>
+  )
+}
+
+function RecentRuns({ compId }) {
+  const [runs, setRuns] = useState([])
+  useEffect(() => { api.runs().then((rs) => setRuns(rs.filter((r) => r.comp_id === compId))).catch(() => {}) }, [compId])
+  return (
+    <Card className="rise rise-3 p-5">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">Recent runs</h3>
+        {runs.length > 0 && <Link to="/runs" className="text-xs font-medium text-accent hover:underline">All runs →</Link>}
+      </div>
+      {runs.length === 0
+        ? <p className="text-xs text-faint">No runs for this competition yet.</p>
+        : (
+          <ul className="divide-y divide-line">
+            {runs.slice(0, 6).map((r) => (
+              <li key={r.id}>
+                <Link to={`/c/${compId}/runs/${r.id}`}
+                  className="flex w-full items-center gap-3 py-2.5 text-sm transition hover:text-accent">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${r.state === 'running' || r.state === 'queued' ? 'animate-pulse bg-accent' : r.state === 'succeeded' ? 'bg-accent' : r.state === 'failed' ? 'bg-danger' : 'bg-line'}`} />
+                  <span className="font-medium">{ACTION_LABEL[r.action] || r.action}</span>
+                  <StatePill state={r.state} />
+                  <span className="ml-auto text-xs text-faint">{agoMs(r.started_at || r.created_at)}</span>
+                  <Icon name="chevron" className="h-3.5 w-3.5 shrink-0 text-faint" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+    </Card>
+  )
+}
+
 export default function Overview() {
   const { comp, reload } = useComp()
   const navigate = useNavigate()
@@ -127,7 +187,7 @@ export default function Overview() {
 
           <RecentRuns compId={comp.id} />
         </div>
-        <div className="xl:sticky xl:top-6"><DeployPanel comp={comp} /></div>
+        <div className="xl:sticky xl:top-6"><DeployCard comp={comp} /></div>
       </div>
     </div>
   )
