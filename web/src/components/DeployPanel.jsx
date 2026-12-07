@@ -184,9 +184,12 @@ export default function DeployPanel({ comp }) {
 
   return (
     <Card className="rise rise-2 p-5">
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-base font-semibold">Deploy</h2>
-        {comp.deployed && <span className="chip bg-accent-soft px-2.5 py-0.5 text-accent" title="An estate state document exists for this competition"><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent" />has a deploy</span>}
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold">Deploy</h2>
+          {comp.deployed && <span className="chip bg-accent-soft px-2.5 py-0.5 text-accent" title="An estate state document exists for this competition"><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent" />has a deploy</span>}
+        </div>
+        <Link to={`/deploy?comp=${encodeURIComponent(comp.id)}`} className="text-xs font-medium text-accent hover:underline">All options →</Link>
       </div>
       <ErrorBanner error={err} onClose={() => setErr(null)} />
       <div className="space-y-4">

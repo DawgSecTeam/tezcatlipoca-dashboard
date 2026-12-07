@@ -22,6 +22,7 @@ export default function TopNav({ actions }) {
         <span className="hidden h-4 w-px bg-line sm:block" aria-hidden="true" />
         <nav className="flex items-center gap-1" aria-label="Sections">
           <NavLink to="/" end className={tab}>Live</NavLink>
+          <NavLink to="/deploy" className={tab}>Deploy</NavLink>
           <NavLink to="/runs" className={tab}>Runs</NavLink>
           <NavLink to="/comps" className={tab}>Comps</NavLink>
         </nav>

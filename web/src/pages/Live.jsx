@@ -257,7 +257,7 @@ export default function Live() {
 
   return (
     <main className="range-container">
-      <TopNav actions={<Button variant="primary" onClick={() => setDeploy(true)}><Icon name="plus" />Deploy range</Button>} />
+      <TopNav actions={<Link to="/deploy" className="btn btn-primary"><Icon name="plus" />Deploy range</Link>} />
       <div className="rise mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="display text-3xl sm:text-4xl">Active ranges</h1>
@@ -303,7 +303,7 @@ export default function Live() {
           <EmptyState icon="boxes" title={counts.all ? 'No matching ranges' : 'No active ranges'}
             action={counts.all
               ? <Button onClick={() => { setQuery(''); setFilter('all') }}>Reset filters</Button>
-              : <Button variant="primary" onClick={() => setDeploy(true)}><Icon name="plus" />Deploy range</Button>}>
+              : <Link to="/deploy" className="btn btn-primary"><Icon name="plus" />Deploy range</Link>}>
             {counts.all ? 'Try a different search or filter.' : 'Deploy a range to begin. Past operations remain available in Runs.'}
           </EmptyState>
         </Card>

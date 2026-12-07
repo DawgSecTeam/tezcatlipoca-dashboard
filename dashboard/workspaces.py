@@ -12,8 +12,24 @@ a previous run's identity — the credential desync the engine's own ownership g
 touch.
 """
 
+import re
 import shutil
 from pathlib import Path
+
+COMPFILE_OVERRIDE_KEYS = frozenset({
+    "portal",
+    "portal_firewall_console",
+    "portal_scoreboard_url",
+    "remote_access",
+    "apt_cache",
+    "nakon_jobs",
+    "red.c2",
+    "red.assume_breach",
+    "red.c2_engine",
+    "red.c2_callback_port",
+    "red01_vmid",
+    "red01_ip",
+})
 
 # Per-run outputs the engine writes into the comp dir; a fresh seed must not copy these in
 # from the definitions repo alongside the definitions.
@@ -61,6 +77,38 @@ def seed_workspace(comp_src, run_dir):
         else:
             shutil.copy2(item, dst, follow_symlinks=False)
     return run_dir
+
+
+def apply_compfile_overrides(ws, overrides):
+    """Apply allowlisted per-run key overrides to the workspace's Compfile."""
+    compfile = Path(ws) / "Compfile"
+    if not compfile.is_file() or not overrides:
+        return
+    clean = {}
+    for key, raw in overrides.items():
+        if key not in COMPFILE_OVERRIDE_KEYS or raw is None:
+            continue
+        val = str(raw).replace("\r", " ").replace("\n", " ").strip()
+        if val != "":
+            clean[key] = val
+    if not clean:
+        return
+    lines = compfile.read_text(encoding="utf-8").splitlines()
+    seen = set()
+    out = []
+    for line in lines:
+        m = re.match(r"^\s*([A-Za-z0-9_.-]+)(?:\s+.*)?$", line)
+        if m and m.group(1) in clean:
+            k = m.group(1)
+            if k not in seen:
+                out.append(f"{k} {clean[k]}")
+                seen.add(k)
+            continue
+        out.append(line)
+    for k, v in clean.items():
+        if k not in seen:
+            out.append(f"{k} {v}")
+    compfile.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 def release(run_dir, retired):

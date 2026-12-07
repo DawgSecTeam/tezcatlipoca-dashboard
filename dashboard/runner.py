@@ -178,8 +178,14 @@ def build_command(action, comp_id, ws, params, nodes_file=None):
                           ("--engine-mgmt-ip", "engine_mgmt_ip"),
                           ("--engine-node", "engine_node"),
                           ("--team-node", "team_node"), ("--from-phase", "from_phase")):
-            if params.get(key) is not None:
+            if params.get(key) not in (None, ""):
                 cmd += [flag, str(params[key])]
+        if params.get("auto_block"):
+            cmd.append("--auto-block")
+        if params.get("replant_goldens"):
+            cmd.append("--replant-goldens")
+        if params.get("force_from_phase") and params.get("from_phase") not in (None, ""):
+            cmd.append("--force-from-phase")
         if action == "plan":
             cmd.append("--plan-only")
         # Deploy and start are separate steps: the default ends the deploy with the
@@ -856,6 +862,11 @@ class RunManager:
             public = env.get("TEZ_SSH_PUBLIC_KEY")
             if not pub.exists() and public:
                 pub.write_text(public.strip() + "\n")
+        if params:
+            if isinstance(params.get("portal_open"), bool):
+                env["TEZ_PORTAL_OPEN"] = "1" if params["portal_open"] else "0"
+            if params.get("thin_headroom") not in (None, ""):
+                env["TEZ_THIN_HEADROOM"] = str(params["thin_headroom"])
         return env
 
     @staticmethod
@@ -868,8 +879,13 @@ class RunManager:
         """
         explicit = (record["params"].get("comp_dir")
                     or record["params"].get("_destroy_comp_dir"))
-        return (Path(explicit) if explicit
-                else workspaces.seed_workspace(comp_src, Path(record["run_dir"]) / "comp"))
+        if explicit:
+            return Path(explicit)
+        ws = workspaces.seed_workspace(comp_src, Path(record["run_dir"]) / "comp")
+        overrides = (record.get("params") or {}).get("compfile_overrides")
+        if isinstance(overrides, dict) and overrides:
+            workspaces.apply_compfile_overrides(ws, overrides)
+        return ws
 
     def _run_nodes_file(self, params, run_dir):
         """The run's selected nodes, in the engine's nodes.json schema.

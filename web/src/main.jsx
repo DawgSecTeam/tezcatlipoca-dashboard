@@ -6,6 +6,7 @@ import { initTheme } from './components/ui'
 import { ConfirmProvider, ToastProvider } from './components/kit'
 import TokenGate from './components/TokenGate'
 import Live from './pages/Live'
+import NewDeploy from './pages/NewDeploy'
 import Runs from './pages/Runs'
 import Comps from './pages/Comps'
 import CompLayout from './pages/CompLayout'
@@ -46,6 +47,7 @@ createRoot(document.getElementById('root')).render(
       <TokenGate>
       <Routes>
         <Route path="/" element={<Live />} />
+        <Route path="/deploy" element={<NewDeploy />} />
         <Route path="/runs" element={<Runs />} />
         <Route path="/ranges/:rangeId/*" element={<Range />} />
         <Route path="/scrims/:id" element={<ScrimRedirect />} />

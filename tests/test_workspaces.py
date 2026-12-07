@@ -166,3 +166,31 @@ def test_seed_leaves_existing_workspace_alone(tmp_path):
     seed_workspace(src, dst)
     assert (dst / "estate-state.json").read_text() == '{"identity": {"run_id": "resume-me"}}'
     assert (dst / "Compfile").read_text() == "name old\n"
+
+
+def test_apply_compfile_overrides_replaces_and_appends_allowlisted_keys(tmp_path):
+    from dashboard.workspaces import apply_compfile_overrides
+
+    ws = tmp_path / "comp"
+    ws.mkdir()
+    (ws / "Compfile").write_text(
+        "name CDE-2026\n"
+        "# comment kept\n"
+        "remote_access 0\n"
+        "red.c2 on\n",
+        encoding="utf-8",
+    )
+    apply_compfile_overrides(ws, {
+        "portal": "1",
+        "remote_access": "1",
+        "red.c2": "off",
+        "disallowed_key": "injected",
+    })
+    text = (ws / "Compfile").read_text(encoding="utf-8")
+    assert "name CDE-2026" in text
+    assert "# comment kept" in text
+    assert "remote_access 1" in text
+    assert "remote_access 0" not in text
+    assert "red.c2 off" in text
+    assert "portal 1" in text
+    assert "disallowed_key" not in text

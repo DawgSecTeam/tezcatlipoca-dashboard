@@ -251,3 +251,34 @@ def test_only_deploying_actions_take_a_team_count():
     assert "start" not in app.count_actions()
     assert "verify" not in app.count_actions()
     assert {"deploy", "plan", "scrim"} <= set(app.count_actions())
+
+
+def test_deploy_advanced_flags_and_empty_string_guard():
+    cmd = build_command("deploy", "cde-2026", "/ws", {
+        "teams": 2,
+        "engine_node": "",
+        "team_node": "",
+        "auto_block": True,
+        "replant_goldens": True,
+        "from_phase": 3,
+        "force_from_phase": True,
+    })
+    assert "--engine-node" not in cmd
+    assert "--team-node" not in cmd
+    assert "--auto-block" in cmd
+    assert "--replant-goldens" in cmd
+    assert cmd[cmd.index("--from-phase") + 1] == "3"
+    assert "--force-from-phase" in cmd
+
+
+def test_driver_env_forwards_portal_open_and_thin_headroom(tmp_path, monkeypatch):
+    from dashboard import config
+    from dashboard.runner import RunManager
+
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
+    mgr = RunManager(store=None, bus=None)
+    env = mgr._driver_env({"portal_open": True, "thin_headroom": "0.35"})
+    assert env["TEZ_PORTAL_OPEN"] == "1"
+    assert env["TEZ_THIN_HEADROOM"] == "0.35"
+    env_closed = mgr._driver_env({"portal_open": False})
+    assert env_closed["TEZ_PORTAL_OPEN"] == "0"
