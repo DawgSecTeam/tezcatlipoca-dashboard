@@ -19,7 +19,7 @@ none should be inferred from it. What it does contain is measured and usable:
   overspending them does);
 - a corrected audit of which competitions can deploy on this estate (20 of 32 on current `main`,
   not the 7 I first reported from the stale branch);
-- eleven verified defects with evidence, including one live containment hole in the blue sandbox
+- fourteen findings with evidence (F1-F14), including one live containment hole in the blue sandbox
   that only affects manual runs;
 - the concrete numbers needed to choose tonight's field size.
 
