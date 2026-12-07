@@ -32,3 +32,6 @@ data/
 .service.out
 .watch-run.sh
 .last-submit.json
+
+# scratch: overnight rehearsal launchers, probes and preserved failure logs
+/.night/
