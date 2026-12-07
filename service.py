@@ -31,7 +31,7 @@ if __name__ == "__main__":
     if config.student_portal_host():
         student_port = config.student_portal_port()
         if not 0 < student_port < 65536 or student_port == config.port():
-            raise SystemExit("The student portal needs a distinct loopback port")
+            raise SystemExit("The student portal needs a distinct port")
 
         async def listeners(scope, receive, send):
             # The socket address comes from uvicorn, independently of Host and forwarded headers.
@@ -39,7 +39,7 @@ if __name__ == "__main__":
             await target(scope, receive, send)
 
         server = uvicorn.Server(uvicorn.Config(listeners, **options))
-        public = uvicorn.Config(app.state.student_app, host="127.0.0.1", port=student_port)
+        public = uvicorn.Config(app.state.student_app, host=config.student_portal_bind(), port=student_port)
         with server.config.bind_socket() as private_socket, public.bind_socket() as student_socket:
             server.run(sockets=[private_socket, student_socket])
     else:

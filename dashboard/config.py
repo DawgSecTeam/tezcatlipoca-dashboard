@@ -123,6 +123,10 @@ def student_portal_host():
     return os.environ.get("TEZ_STUDENT_PORTAL_HOST", "").strip().lower()
 
 
+def student_portal_bind():
+    return os.environ.get("TEZ_STUDENT_PORTAL_BIND") or "127.0.0.1"
+
+
 def student_portal_port():
     return int(os.environ.get("TEZ_STUDENT_PORTAL_PORT", "8660"))
 

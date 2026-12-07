@@ -175,9 +175,11 @@ that produced them; `/scrims/{id}` redirects here), and the per-competition edit
 Set `TEZ_STUDENT_PORTAL_HOST=tez.dawgsec.com` and `TEZ_STUDENT_PORTAL_PORT=8660` on the
 dashboard container. Leaving the hostname empty disables the student listener. Configure a
 Cloudflare Tunnel public hostname for `tez.dawgsec.com` with the HTTP origin
-`http://127.0.0.1:8660`. Run the connector in the dashboard container's network namespace
-so it can reach the loopback port. Keep the dashboard listener on its private network.
-The published hostname must preserve its Host header and allow HTTPS and WebSocket traffic.
+`http://127.0.0.1:8660` when the connector shares the dashboard's network namespace.
+For a connector on another host, set `TEZ_STUDENT_PORTAL_BIND` to the dashboard's private
+address or `0.0.0.0` and use the dashboard's reachable address as the Tunnel origin.
+Keep the dashboard listener on its private network. The published hostname must preserve
+its Host header and allow HTTPS and WebSocket traffic.
 For a locally managed connector, use the [example ingress](deploy/student-tunnel.example.yml).
 [Cloudflare Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/)
 
