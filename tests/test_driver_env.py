@@ -221,7 +221,9 @@ def test_artifacts_root_falls_back_to_the_flushed_copy(tmp_path, monkeypatch):
     assert artifacts_root(run) == ws / ".automated-tests"
 
 
-def test_a_followup_action_takes_the_platform_its_workspace_records(monkeypatch, tmp_path):
+@pytest.mark.parametrize("explicit_workspace", [True, False])
+def test_a_followup_action_takes_the_platform_its_workspace_records(
+        monkeypatch, tmp_path, explicit_workspace):
     """verify/destroy/scrim on a gcp range submit without a platform: the workspace's own
     record must supply it, or _driver_env never materializes the service-account key and the
     driver refuses at its gcp identity gate."""
@@ -247,5 +249,7 @@ def test_a_followup_action_takes_the_platform_its_workspace_records(monkeypatch,
     captured = {}
     monkeypatch.setattr(RunManager, "_run",
                         lambda self, record, *a, **k: captured.update(record))
-    manager.submit("mini", "destroy", "main", {"comp_dir": str(ws)})
+    (ws / "Compfile").write_text("name mini\n")
+    params = {"comp_dir": str(ws)} if explicit_workspace else {}
+    manager.submit("mini", "destroy", "main", params)
     assert captured["params"]["platform"] == "gcp"

@@ -364,14 +364,6 @@ class RunManager:
             except (TypeError, ValueError) as exc:
                 raise RunRefused(f"teams must be a number for a {action}: "
                                  f"{params['teams']!r}") from exc
-        # A follow-up action names a range workspace; its platform is the range's own record,
-        # not the caller's default. Without this, a gcp verify/destroy/scrim had no
-        # service-account key in its env (the runner materializes one only for a gcp run)
-        # and refused itself at the identity gate.
-        if not params.get("platform") and params.get("comp_dir"):
-            recorded = estate.load_flat(params["comp_dir"]).get("platform")
-            if recorded in nodes.KNOWN:
-                params["platform"] = recorded
         # One range, one platform (recorded by the engine in its state document); a gcp
         # run gets its zone from the catalog entry, so a node selection is meaningless.
         platform = str(params.get("platform") or nodes.PROXMOX)
@@ -431,6 +423,13 @@ class RunManager:
                     f"run id exists under {self.runs_dir} (a range deployed by hand is "
                     f"{action}d from its own comp dir)")
             params["_destroy_comp_dir"] = str(target)
+            if not params.get("platform"):
+                recorded = estate.load_flat(target).get("platform")
+                if recorded in nodes.KNOWN:
+                    params["platform"] = recorded
+            if params.get("platform") == nodes.GCP and selected:
+                raise RunRefused("a gcp run takes no node selection — its zone comes from the "
+                                 "gcp catalog entry")
             if params.get("comp_dir"):
                 params["comp_dir"] = str(target)
             self._validate_action_params(action, params, target)
