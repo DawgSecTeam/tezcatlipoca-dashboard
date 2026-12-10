@@ -292,6 +292,12 @@ class RunManager:
             closed = self.store.get_run(run["id"]) or run
             if self._owns_workspace(closed, "failed"):
                 self._auto_reclaim(closed, closed.get("returncode"))
+        # A teardown killed between tiers leaves the range half destroyed and nothing re-runs it
+        # (live 2026-12-07: two destroys died with the service and the ranges sat until the next
+        # day). A destroy is idempotent and journal-resumable, so re-submit the same one.
+        for run in orphans:
+            if run.get("action") == "destroy":
+                self._requeue_teardown(run)
         return [run["id"] for run in orphans]
 
     def reconcile_requests(self):
@@ -1222,11 +1228,13 @@ class RunManager:
             self._append_run_log(run, "reclaim skipped: workspace missing")
             return
         if not ranges.has_vms(ws):
-            # Nothing recorded: a phase-1 crash touched no VM. Say so on the run itself —
-            # "no reclaim line" used to be indistinguishable from "reclaim failed".
-            log.info("auto-reclaim for %s: workspace records no VMs, nothing to reclaim", run_id)
-            self._append_run_log(run, "reclaim skipped: workspace records no VMs")
-            return
+            # Nothing recorded does NOT mean nothing to do: the engine refused this workspace
+            # before it wrote its estate document, its slot reservations then blocked every
+            # later deploy of the competition for the whole TTL, and the range could never
+            # leave the board. The destroy is a clean no-op there and releases the slots.
+            log.info("auto-reclaim for %s: workspace records no VMs — submitting the "
+                     "no-op reclaim that releases its slots", run_id)
+            self._append_run_log(run, "reclaim: workspace records no VMs — releasing its slots")
         try:
             # templates are what a practice range exists to validate and what makes the retry
             # affordable: a failed deploy reclaims its VMs, never the goldens phase 4 built
@@ -1241,6 +1249,31 @@ class RunManager:
                     created["id"], run.get("action"), run_id, state)
         self._append_run_log(run, f"auto-reclaim destroy submitted: {created['id']}")
         self._emit(run_id, "lifecycle", data={"state": "failed", "auto_reclaim_run": created["id"]})
+
+    def _requeue_teardown(self, run):
+        """Re-submit an orphaned destroy: teardown is idempotent and journal-resumable.
+
+        A destroy killed mid-plan leaves whole tiers standing and its journal marking the steps
+        that did finish, so the same run shape finishes the job. Nothing else retries it: the
+        row is terminal, and a range whose teardown merely failed stays resolvable but needs
+        someone to press the button.
+        """
+        params = run.get("params") or {}
+        ws = params.get("_destroy_comp_dir") or params.get("comp_dir")
+        if not ws or not Path(ws).is_dir():
+            log.info("not re-queueing teardown %s: its workspace is gone", run["id"])
+            return
+        onward = {key: params[key] for key in ("teams_only", "keep_templates", "keep_red",
+                                               "end_of_competition", "platform")
+                  if params.get(key) is not None}
+        onward["comp_dir"] = str(ws)
+        onward["reason"] = f"re-queued after {run['id']} was orphaned mid-teardown"
+        try:
+            created = self.submit(run["comp_id"], "destroy", run.get("engine_ref"), onward)
+        except Exception as exc:                       # the original failure stays the headline
+            log.warning("re-queue of teardown %s refused: %s", run["id"], exc)
+            return
+        log.warning("re-queued teardown %s as %s (%s)", run["id"], created["id"], run["comp_id"])
 
     def _cancel_requested(self, run_id):
         _, events = self.store.get_events(run_id, 0)

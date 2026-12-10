@@ -840,3 +840,28 @@ def test_deploy_phase_is_none_when_nothing_says(tmp_path):
     """An old workspace or a scrim origin: absent, not zero — the caller falls back."""
     _workspace(tmp_path, "run-px")
     assert _range_of(_rec("run-px", "deploy", created=1, run_dir=tmp_path / "run-px"))["deploy_phase"] is None
+
+
+def test_an_orphaned_destroy_is_re_queued_into_the_same_workspace(tmp_path):
+    """A teardown killed between tiers leaves the range half destroyed and nobody retries it.
+
+    Live 2026-12-07: two destroys died with the service; the ranges sat until the next day.
+    Teardown is idempotent and journal-resumable, so the recoverable move is the same run.
+    """
+    from unittest import mock
+
+    from dashboard.events import EventBus
+    from dashboard.store import Store
+
+    ws = _workspace(tmp_path, "run-dt")
+    store = Store(tmp_path / "db.sqlite3")
+    store.create_run("run-dt", "c", "destroy", "main",
+                     {"comp_dir": str(ws), "teams_only": True}, tmp_path / "dt", None)
+    mgr = RunManager(store, EventBus())
+    with mock.patch.object(mgr, "submit", return_value={"id": "run-dt2"}) as submitted:
+        assert mgr.reconcile_orphans() == ["run-dt"]
+    _, action, _, params = submitted.call_args[0]
+    assert action == "destroy"
+    assert params["comp_dir"] == str(ws)
+    assert params["teams_only"] is True
+    assert "orphaned mid-teardown" in params["reason"]

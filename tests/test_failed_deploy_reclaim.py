@@ -222,12 +222,20 @@ def test_a_cancelled_deploy_reclaims_unless_it_asked_to_keep_the_range(tmp_path)
     assert mgr.submitted == [], "keep_range must still mean keep the half-built range"
 
 
-def test_a_phase_one_crash_with_nothing_recorded_skips_the_destroy(tmp_path):
+def test_a_phase_one_crash_with_nothing_recorded_still_reclaims(tmp_path):
+    """Nothing recorded is not nothing to do.
+
+    The engine refuses a workspace that never wrote its estate document, so this run's slot
+    reservations outlived it for the whole TTL and refused every later deploy of the same
+    competition with "another deploy running on this host". The destroy is a clean no-op in
+    that workspace and releases the slots, so it is submitted either way.
+    """
     run = _deploy_run(tmp_path, {"auto_reclaim": True}, with_vms=False)
     mgr = _Manager(_Store(run))
     mgr._finish(run["id"], 1, error="driver exited 1")
-    assert mgr.submitted == []
-    assert "auto-reclaim" not in Path(run["log_path"]).read_text()
+    assert [action for _, action, _, _ in mgr.submitted] == ["destroy"]
+    log = Path(run["log_path"]).read_text()
+    assert "workspace records no VMs" in log and "releasing its slots" in log
 
 
 def test_a_refused_reclaim_is_a_note_not_a_second_failure(tmp_path):
