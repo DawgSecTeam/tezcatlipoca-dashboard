@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """tezcatlipoca-dashboard service entrypoint."""
 
+import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -28,6 +29,16 @@ if __name__ == "__main__":
     # inside systemd's default stop window.
     options = {"host": config.host(), "port": config.port(),
                "timeout_graceful_shutdown": config.shutdown_grace_seconds()}
+    tls = config.tls_files()
+    if tls:
+        options.update(tls)
+    else:
+        # Documented, visible-at-startup warning: the bearer tokens and run logs cross the
+        # management LAN in the clear unless TLS is terminated here (F-072).
+        logging.getLogger(__name__).warning(
+            "serving the dashboard over plaintext HTTP: bearer tokens and run logs are not "
+            "encrypted. Set TEZ_DASHBOARD_TLS_CERT and TEZ_DASHBOARD_TLS_KEY (both) to "
+            "enable TLS, or keep the listener on a private, tunnel-terminated network.")
     student_port = config.student_portal_port()
     if not 0 < student_port < 65536 or student_port == config.port():
         raise SystemExit("The student portal needs a distinct port")

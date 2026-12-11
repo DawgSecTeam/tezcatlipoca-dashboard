@@ -77,9 +77,18 @@ def test_scrim_and_redeploy_shapes():
     assert redeploy[redeploy.index("--boxes") + 1] == "web01"
 
 
-def test_extra_args_and_unknown_action():
-    cmd = build_command("verify", "c", "/ws", {"extra_args": ["--engine-ip", "10.0.0.50"]})
-    assert cmd[-2:] == ["--engine-ip", "10.0.0.50"]
+def test_extra_args_forward_harness_knobs_and_refuse_runner_owned_flags():
+    # `extra_args` is the documented way to pass harness knobs on to the driver...
+    cmd = build_command("verify", "c", "/ws", {"extra_args": ["--red-storage", "pool-a"]})
+    assert cmd[-2:] == ["--red-storage", "pool-a"]
+    # ...but never a flag that decides which workspace/identity the driver acts on: they are
+    # appended AFTER the queue's own flags and argparse keeps the last value (F-069).
+    for flag in ("--comp-dir", "--engine-ip", "--teams", "--scoring-vmid",
+                 "--team-identifiers", "--nodes", "--platform"):
+        with pytest.raises(RunRefused):
+            build_command("verify", "c", "/ws", {"extra_args": [flag, "victim"]})
+        with pytest.raises(RunRefused):
+            build_command("verify", "c", "/ws", {"extra_args": [f"{flag}=victim"]})
     with pytest.raises(RunRefused):
         build_command("nuke", "c", "/ws", {})
 

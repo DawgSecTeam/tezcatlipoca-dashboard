@@ -120,6 +120,12 @@ def test_the_spawned_driver_gets_the_prepended_path(monkeypatch, tmp_path):
     assert captured["cwd"].endswith("engine")
     # The per-run boundary hold: the path is the run's own dir, never the shared workspace.
     assert captured["env"]["TEZ_PAUSE_FILE"] == str(run_dir / "pause")
+    # The deploy banner prints credentials; the captured log must be redacted and private.
+    assert captured["env"]["TEZ_REDACT_CONSOLE"] == "1"
+    # start_new_session makes the child its own process-group leader: F-094's restart kill
+    # needs that group id recorded, not just the pid.
+    row = store.get_run("run-xyz")
+    assert row["pid"] == 4242 and row["pgid"] == 4242
 
 
 def test_driver_env_materializes_the_public_key_beside_the_private_one(tmp_path, monkeypatch):

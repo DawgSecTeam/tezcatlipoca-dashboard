@@ -2,10 +2,13 @@
 
 watch_run subscribes the calling MCP session: from then on every stage/lifecycle event
 for that run is pushed to the session as a log notification (structured data:
-{type: "run_event", ...}) — the agent waits for the push instead of polling. The event
-cursor (get_run_events since=N) recovers anything missed across a reconnect."""
+{type: "run_event", ...}) — the agent waits for the push instead of polling. Subscribing
+replays the event cursor first (so a client that connects late misses nothing), and a run
+that is already terminal returns its terminal event and closes: "wait for the push" must
+not hang on a run torn by a restart."""
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 
@@ -13,7 +16,8 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
-from dashboard import diagnose, ranges
+from dashboard import diagnose, events, ranges
+from dashboard.comps_api import COMP_ID_RE
 from dashboard.runner import RunRefused
 
 log = logging.getLogger(__name__)
@@ -53,10 +57,13 @@ def build_mcp(manager):
     def get_comp(comp_id: str) -> dict:
         """One competition's summary plus its box/service/misconfig counts."""
         manager.ensure_repos()
+        # The id is path-joined onto the competitions checkout: a separator or `..` read a
+        # competition from OUTSIDE the checkout (the REST routes already regex-guard it).
+        if not COMP_ID_RE.match(comp_id):
+            raise ToolError(f"invalid competition id: {comp_id!r}")
         comp_dir = manager.comps_repo / comp_id
         if not (comp_dir / "Compfile").exists():
             raise ToolError(f"no such competition: {comp_id}")
-        import json
         detail = _summary(comp_dir)
         for key, fname in (("boxes", "boxes.json"), ("services", "box_services.json"),
                            ("misconfigs", "box_vulns.json")):
@@ -72,7 +79,7 @@ def build_mcp(manager):
     def submit_run(comp_id: str, action: str, engine_ref: str = "", teams: int = 2,
                    platform: str = "", scoring_vmid: int = 0, team_identifiers: str = "",
                    engine_mgmt_ip: str = "", engine_node: str = "", team_node: str = "",
-                   nodes: list[str] = [], params: dict = {}) -> dict:
+                   nodes: list[str] = [], params: dict = {}, ctx: Context = None) -> dict:
         """Queue a run: action is deploy|plan|verify|destroy|scrim|redeploy, or one of the
         competition-lifecycle kinds start|freeze|resume|end|delete_team (which act on the
         range's workspace). engine_ref pins the tezcatlipoca revision (branch/SHA/tag);
@@ -93,6 +100,17 @@ def build_mcp(manager):
                          ("nodes", [str(n) for n in nodes] if nodes else None)):
             if val:
                 p.setdefault(key, val)
+        # Attribution (F-067): the /mcp request rides the same BearerAuth middleware, which
+        # records the authenticated client on the request the transport attaches. A caller-
+        # supplied name is dropped, never trusted: attribution is the transport's to give.
+        p.pop("submitted_by", None)
+        try:
+            request = ctx.request_context.request if ctx is not None else None
+        except (AttributeError, ValueError):
+            request = None      # a directly-invoked tool, or a transport with no request meta
+        client = getattr(getattr(request, "state", None), "client_name", "")
+        if client:
+            p["submitted_by"] = client
         try:
             return manager.submit(comp_id, action, engine_ref, p)
         except RunRefused as e:
@@ -117,25 +135,46 @@ def build_mcp(manager):
         return run
 
     @mcp.tool()
-    async def watch_run(run_id: str, ctx: Context) -> str:
-        """Subscribe this MCP session to a run's events. Stage and lifecycle events are
-        pushed as notifications from here on; no polling needed."""
+    async def watch_run(run_id: str, ctx: Context, since: int = 0) -> str:
+        """Subscribe this MCP session to a run's events, replaying from `since` first.
+        Stage and lifecycle events are pushed as notifications; a run that is already
+        terminal returns its terminal event instead of promising a push that cannot come."""
         if not store.get_run(run_id):
             raise ToolError(f"no such run: {run_id}")
         key = (id(ctx.session), run_id)
-        if key not in pumps:
-            queue = bus.subscribe(run_id)
-            pumps[key] = asyncio.create_task(_pump(ctx.session, run_id, queue))
+        if key in pumps:
+            return f"already watching {run_id}"
+        # Subscribe BEFORE reading the cursor: anything published in between lands in the
+        # queue and the pump skips it by sequence number, so no event can fall in the gap.
+        queue = bus.subscribe(run_id)
+        snap = events.snapshot(store, run_id, since)
+        for event in snap["events"]:
+            await ctx.session.send_log_message(
+                level="info", data={"type": "run_event", "run_id": run_id, **event})
+        if snap["closed"]:
+            # The run is over and the stream has nothing left to send: say so instead of
+            # holding the client on keepalives ("wait for the push" was a hang on a torn run).
+            bus.unsubscribe(run_id, queue)
+            terminal = next((e for e in reversed(snap["events"])
+                             if events.is_terminal_event(e)), None)
+            return (f"run {run_id} is already {snap['state']}: replayed "
+                    f"{len(snap['events'])} event(s) through seq {snap['next']} and the "
+                    f"stream is closed. Terminal event: "
+                    f"{json.dumps(terminal) if terminal else 'none recorded'}")
+        pumps[key] = asyncio.create_task(
+            _pump(ctx.session, run_id, queue, snap["next"], key))
         era = getattr(ctx.session, "protocol_version", "")
         if era in MODERN_PROTOCOL_VERSIONS:
             # 2026-07-28 makes notifications/message a per-request opt-in riding the
             # request's own stream, and connection-scoped emitters deliver nothing —
             # the SDK drops the pump's sends silently. Say so instead of promising pushes.
-            return (f"subscribed to {run_id}, but this session speaks {era}: the spec "
-                    "forbids connection-scoped notifications, so stage pushes will NOT "
-                    "arrive. Reconnect with a handshake-era session (an mcp ClientSession) "
-                    "or read the events through the cursor: get_run_events(run_id, since=N).")
-        return f"subscribed to {run_id}; stage events will arrive as notifications"
+            return (f"subscribed to {run_id} (replayed {len(snap['events'])} event(s)), but "
+                    f"this session speaks {era}: the spec forbids connection-scoped "
+                    "notifications, so stage pushes will NOT arrive. Reconnect with a "
+                    "handshake-era session (an mcp ClientSession) or read the events through "
+                    "the cursor: get_run_events(run_id, since=N).")
+        return (f"subscribed to {run_id}; replayed {len(snap['events'])} event(s) from the "
+                "cursor, further stage events will arrive as notifications")
 
     @mcp.tool()
     def unwatch_run(run_id: str, ctx: Context) -> str:
@@ -180,11 +219,11 @@ def build_mcp(manager):
 
     @mcp.tool()
     def get_run_events(run_id: str, since: int = 0) -> dict:
-        """Events after sequence number `since`: {next, events}. Reconnect recovery."""
+        """Events after sequence number `since`: {next, events, closed, state}.
+        `closed` means the run is terminal and no further event will ever arrive."""
         if not store.get_run(run_id):
             raise ToolError(f"no such run: {run_id}")
-        nxt, events = store.get_events(run_id, since)
-        return {"next": nxt, "events": events}
+        return events.snapshot(store, run_id, since)
 
     @mcp.tool()
     def get_artifacts(run_id: str) -> list:
@@ -226,15 +265,23 @@ def build_mcp(manager):
             raise ToolError(f"no such range: {range_id}")
         return diagnose.diagnose_range(store, rng)
 
-    async def _pump(session, run_id, queue):
+    async def _pump(session, run_id, queue, since=0, key=None):
         try:
             while True:
                 event = await queue.get()
+                if event.get("seq", 0) <= since:
+                    continue                  # the subscribe replay already delivered it
+                since = event.get("seq", since)
                 await session.send_log_message(
                     level="info", data={"type": "run_event", "run_id": run_id, **event})
+                if events.is_terminal_event(event):
+                    return                    # the run is over: stop waiting for a next event
         except asyncio.CancelledError:
             pass
         except Exception:  # a dead session must never kill the run or the service
             log.warning("MCP event pump for %s stopped", run_id, exc_info=True)
+        finally:
+            if key is not None:
+                pumps.pop(key, None)
 
     return mcp

@@ -44,11 +44,36 @@ BOX_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 # ── helpers ─────────────────────────────────────────────────────────────────────────────
 
+def comps_root() -> Path:
+    return COMPS.resolve()
+
+
+def contained(root: Path, name: str) -> Path:
+    """`name` resolved under `root`, refusing absolute paths, `..` and symlink escapes.
+
+    Every file a route derives from request/definition input goes through here: the comp
+    dir must stay under the competitions root, and an inject's `description_file` under its
+    inject dir (an absolute path or `../` used to read/write anywhere as the service user)."""
+    if not isinstance(name, str) or not name.strip():
+        raise HTTPException(400, "a relative file name is required")
+    parts = Path(name)
+    if parts.is_absolute():
+        raise HTTPException(400, f"{name!r} must be relative to {root.name}/")
+    if ".." in parts.parts:
+        raise HTTPException(400, f"{name!r} escapes {root.name}/")
+    root = root.resolve()
+    target = (root / name).resolve()
+    if target == root or not target.is_relative_to(root):
+        raise HTTPException(400, f"{name!r} escapes {root.name}/")
+    return target
+
+
 def comp_dir(comp_id: str) -> Path:
     if not COMP_ID_RE.match(comp_id):
         raise HTTPException(400, f"invalid competition id {comp_id!r}")
-    d = COMPS / comp_id
-    if not d.is_dir():
+    root = comps_root()
+    d = contained(root, comp_id)
+    if d == root or not d.is_dir():
         raise HTTPException(404, f"no competition {comp_id!r}")
     return d
 
@@ -167,7 +192,7 @@ class NewComp(BaseModel):
 def create_comp(body: NewComp):
     if not COMP_ID_RE.match(body.id):
         raise HTTPException(400, "id may use letters, digits, '.', '_' and '-'")
-    d = COMPS / body.id
+    d = comps_root() / body.id
     if d.exists():
         raise HTTPException(409, f"competition {body.id!r} already exists")
     d.mkdir(parents=True)
@@ -359,7 +384,7 @@ def put_pins(comp_id: str, name: str, kind: str, pins: list = Body(...)):
 def inject_path(d: Path, slug: str) -> Path:
     if not SLUG_RE.match(slug):
         raise HTTPException(400, f"invalid inject slug {slug!r}")
-    return d / "injects" / slug
+    return contained(d / "injects", slug)
 
 
 @app.get("/api/comps/{comp_id}/injects/{slug}")
@@ -369,8 +394,11 @@ def get_inject(comp_id: str, slug: str):
     if meta is None:
         raise HTTPException(404, f"no inject {slug!r}")
     body_file = meta.get("description_file")
-    body = (p / body_file).read_text() if body_file and (p / body_file).exists() \
-        else meta.get("description", "")
+    if body_file:
+        target = contained(p, body_file)
+        body = target.read_text() if target.is_file() else meta.get("description", "")
+    else:
+        body = meta.get("description", "")
     return {"slug": slug, "meta": meta, "body": body}
 
 
@@ -392,7 +420,9 @@ def put_inject(comp_id: str, slug: str, data: InjectBody):
         raise HTTPException(400, "offsets must satisfy open ≤ due ≤ close")
     meta.pop("description", None)
     meta["description_file"] = meta.get("description_file") or "briefing.md"
-    (p / meta["description_file"]).write_text(data.body)
+    target = contained(p, meta["description_file"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(data.body)
     write_json(p / "inject.json", meta)
     return get_inject(comp_id, slug)
 
@@ -528,14 +558,17 @@ def get_templates():
 
 
 @app.get("/api/nodes")
-def get_nodes():
-    return nodes.view(nodes.load())
+def get_nodes(refresh: bool = False):
+    # Health is the last probe's recorded result; `?refresh=1` also probes now (the service
+    # itself probes periodically, so a GET is not normally a network call).
+    return {**nodes.view(nodes.load()), "health": nodes.health(refresh=refresh)}
 
 
 @app.put("/api/nodes")
 def put_nodes(body: dict = Body(...)):
     try:
-        nodes.save(body.get("nodes") or [], body.get("balancing") or {})
+        nodes.save(body.get("nodes") or [], body.get("balancing") or {},
+                   confirm_token_reuse=bool(body.get("confirm_token_reuse")))
     except ValueError as e:
         raise HTTPException(400, str(e))
     return nodes.view(nodes.load())

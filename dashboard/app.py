@@ -1,8 +1,8 @@
 """Root FastAPI app: comp CRUD, the run queue API (+SSE), MCP at /mcp, web frontend."""
 
 import asyncio
-import json
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -13,18 +13,34 @@ from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http import TransportSecuritySettings
 from pydantic import BaseModel
 
-from dashboard import auth, comps_api, config, diagnose, estate
+from dashboard import auth, comps_api, config, diagnose, estate, evidence, nodes
 from dashboard.competition import status_for_range
-from dashboard.events import EventBus
+from dashboard.events import EventBus, snapshot as events_snapshot, stream as stream_events
 from dashboard.inventory import build_inventory
 from dashboard.logging_setup import configure as configure_logging
 from dashboard.mcp_server import build_mcp
-from dashboard.ranges import build_range_board, build_ranges, origin_run, range_detail
+from dashboard.ranges import (build_range_board, build_ranges, has_vms, origin_run,
+                              range_detail)
 from dashboard.runner import RunManager, RunRefused, artifacts_root
 from dashboard.store import Store
 from dashboard.student_portal import register as register_student_portal
 
 logger = logging.getLogger(__name__)
+
+# A run pins a tezcatlipoca branch, tag or SHA. Restrictive on purpose: the ref reaches git
+# through the runner (and a leading `-` would parse as an option), so no shell metacharacters.
+_ENGINE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+
+
+def checked_engine_ref(ref: str) -> str:
+    """Refuse anything that is not branch/tag/SHA-shaped; empty means the service default."""
+    if not ref:
+        return ref
+    if (not _ENGINE_REF_RE.match(ref) or ".." in ref or "//" in ref
+            or ref.endswith(("/", ".")) or ref.endswith(".lock") or "@{" in ref):
+        raise HTTPException(400, "engine_ref must be a branch, tag or SHA: letters, digits, "
+                                 "'.', '_', '/' and '-', not starting with '-'")
+    return ref
 
 
 def count_actions():
@@ -57,6 +73,18 @@ class RunBody(BaseModel):
 
 def create_app():
     configure_logging()
+    # Fail closed (F-066): an empty or malformed TEZ_DASHBOARD_TOKENS is a startup error, not
+    # an implicitly public API. `tokens()` raises on a malformed pair; the dev flag is the
+    # only way to serve without credentials.
+    tokens = config.tokens()
+    if not tokens and not config.allow_unauthenticated():
+        raise RuntimeError(
+            "TEZ_DASHBOARD_TOKENS is empty — refusing to serve the API unauthenticated. "
+            "Set comma-separated client-name=token pairs, or "
+            "TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED=1 for a local dev instance.")
+    if not tokens:
+        logger.warning("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED=1: every /api and /mcp request "
+                       "is served without a token — local dev only")
     store = Store(config.data_dir() / "dashboard.sqlite3")
     bus = EventBus()
     manager = RunManager(store, bus)
@@ -66,6 +94,16 @@ def create_app():
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+    async def probe_nodes():
+        # F-072: a recorded last-ok/last-error per node, so a dead estate is visible instead
+        # of being inferred from a stale catalog. A probe must never take the service down.
+        while True:
+            try:
+                await asyncio.to_thread(nodes.health, None, True)
+            except Exception:
+                logger.exception("node health probe failed")
+            await asyncio.sleep(nodes.HEALTH_TTL)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -80,12 +118,14 @@ def create_app():
         stranded = manager.reconcile_requests()
         logger.info("dashboard started: data=%s engine_ref=%s tokens=%d orphans_closed=%d "
                     "requests_resolved=%d",
-                    config.data_dir(), config.default_engine_ref(), len(config.tokens()),
+                    config.data_dir(), config.default_engine_ref(), len(tokens),
                     len(orphans), len(stranded))
+        probe = asyncio.create_task(probe_nodes())
         try:
             async with mcp.session_manager.run():
                 yield
         finally:
+            probe.cancel()
             _app.state.close_student_tunnels()
             logger.info("dashboard stopping")
 
@@ -108,7 +148,9 @@ def create_app():
         # install look healthy (2026-11-06 audit).
         missing = [str(p) for p in (config.competitions_checkout(), config.engine_checkout())
                    if not p.is_dir()]
-        body = {"ok": not missing, "service": "tezcatlipoca-dashboard"}
+        body = {"ok": not missing, "service": "tezcatlipoca-dashboard",
+                # Recorded by the background probe; a health read never dials the estate.
+                "nodes": nodes.health()}
         if missing:
             body["missing"] = missing
             body["hint"] = ("clone these checkouts (or submit one run — the runner clones both "
@@ -116,8 +158,12 @@ def create_app():
         return body
 
     @app.post("/api/runs")
-    def submit(body: RunBody):
+    def submit(body: RunBody, request: Request):
+        engine_ref = checked_engine_ref(body.engine_ref)
         params = dict(body.params or {})
+        # Attribution (F-067): the run record names the authenticated client that submitted
+        # it; an over-the-wire caller cannot set this field itself.
+        params["submitted_by"] = getattr(request.state, "client_name", "") or "unauthenticated"
         # The body's convenience fields are DEFAULTS: `params` already carries the driver's
         # own flags (a redeploy's teams selector, boxes, mode), and body.teams' 2 would
         # otherwise clobber an explicit params["teams"].
@@ -143,7 +189,7 @@ def create_app():
         if getattr(body, "comp_dir", ""):
             params.setdefault("comp_dir", body.comp_dir)
         try:
-            return manager.submit(body.comp_id, body.action, body.engine_ref, params)
+            return manager.submit(body.comp_id, body.action, engine_ref, params)
         except RunRefused as e:
             logger.warning("refused %s %s: %s", body.comp_id, body.action, e)
             raise HTTPException(409, str(e))
@@ -163,9 +209,13 @@ def create_app():
         range: str = ""
         run: str = ""
         by: str = "orphan reclaim"
+        # A forced retire is the operator asserting the reclaim already destroyed the VMs even
+        # though the workspace still records them; it is logged and surfaces as
+        # `retired_but_live` on the board rather than silently reading like a clean retire.
+        force: bool = False
 
     @app.post("/api/ranges/retire")
-    def retire_range(body: RetireBody):
+    def retire_range(body: RetireBody, request: Request):
         """Retire a range reclaimed OUTSIDE the queue (`destroy-competition.py --orphan-*`).
 
         The reclaim destroys the VMs by tag and deletes the workspace, so no `destroy` run ever
@@ -186,8 +236,22 @@ def create_app():
         if len(found) > 1:
             raise HTTPException(409, "the run id names several ranges: "
                                      + ", ".join(rng["key"] for rng in found))
-        store.retire_range(found[0]["key"], found[0]["comp_id"], body.by)
-        return next(r for r in build_ranges(store) if r["key"] == found[0]["key"])
+        rng = found[0]
+        # Liveness proof (F-071): a retire hides the range from the board and makes every
+        # control refuse it, so it must not be possible to retire a range whose estate
+        # document still records infrastructure without saying so explicitly. Re-retiring an
+        # already-retired range is harmless; the hiding already happened.
+        still_live = rng["live"] or has_vms(rng["key"])
+        if still_live and not body.force and not store.get_range_retire(rng["key"]):
+            raise HTTPException(
+                409, f"range {rng['id']} still records live infrastructure "
+                     f"({rng['key']}); reclaim it first, or pass force=true to retire it anyway")
+        if still_live and not store.get_range_retire(rng["key"]):
+            client = getattr(request.state, "client_name", "") or "?"
+            logger.warning("retiring %s on an explicit force request from %r (%s): its estate "
+                           "document still records VMs", rng["key"], client, body.by)
+        store.retire_range(rng["key"], rng["comp_id"], body.by)
+        return next(r for r in build_ranges(store) if r["key"] == rng["key"])
 
     @app.get("/api/ranges/{range_id}")
     def get_range(range_id: str):
@@ -261,26 +325,13 @@ def create_app():
     @app.get("/api/runs/{run_id}/events")
     def events(run_id: str, since: int = 0):
         _run_or_404(run_id)
-        nxt, evs = store.get_events(run_id, since)
-        return {"next": nxt, "events": evs}
+        return events_snapshot(store, run_id, since)
 
     @app.get("/api/runs/{run_id}/events/stream")
-    async def stream(run_id: str):
+    async def stream(run_id: str, since: int = 0):
         _run_or_404(run_id)
-        queue = bus.subscribe(run_id)
-
-        async def gen():
-            try:
-                while True:
-                    try:
-                        event = await asyncio.wait_for(queue.get(), timeout=15)
-                        yield f"data: {json.dumps(event)}\n\n"
-                    except asyncio.TimeoutError:
-                        yield ": keepalive\n\n"
-            finally:
-                bus.unsubscribe(run_id, queue)
-
-        return StreamingResponse(gen(), media_type="text/event-stream")
+        return StreamingResponse(stream_events(bus, store, run_id, since),
+                                 media_type="text/event-stream")
 
     @app.get("/api/runs/{run_id}/artifacts")
     def artifacts(run_id: str):
@@ -298,9 +349,8 @@ def create_app():
     @app.get("/api/runs/{run_id}/artifacts/file")
     def artifact_file(run_id: str, path: str):
         run = _run_or_404(run_id)
-        root = artifacts_root(run).resolve()
-        f = (root / path).resolve()
-        if root not in f.parents or not f.is_file():
+        f = evidence.servable_artifact(artifacts_root(run), path)
+        if f is None:
             raise HTTPException(404, "no such artifact")
         return FileResponse(f, filename=f.name)
 

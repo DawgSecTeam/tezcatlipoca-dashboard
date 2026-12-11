@@ -127,19 +127,45 @@ Every service logger lives under `dashboard.*` and writes one timestamped line t
 `TEZ_DASHBOARD_LOG_FILE` adds a rotating 5 MiB × 3 file. A run's own `run.log` is the
 operator's first surface: the runner appends a `[dashboard] <state> rc=… [: reason]` line
 when it finishes, crashes, or is closed as an orphan after a restart, and the terminal
-lifecycle event carries the same `error`. Background scoring polls and MCP event pumps log
+lifecycle event carries the same `error`. The log holds the driver's deploy banner, so it is
+created 0600 (with the run dir 0700 and `dashboard.sqlite3` 0600); the engine console is asked
+for redacted output (`TEZ_REDACT_CONSOLE=1`) and the runner scrubs any estate secret that still
+reaches the log — team passwords included — on every finish path and on orphan
+reconciliation. Background scoring polls and MCP event pumps log
 a traceback instead of swallowing it. `TEZ_DASHBOARD_SHUTDOWN_GRACE` (default 10s) bounds
 the graceful stop so an open SSE stream cannot make systemd time out and abort the process.
+
+## Auth, transport and node health
+
+`TEZ_DASHBOARD_TOKENS` is required: comma-separated `client-name=token` pairs, both `/api`
+and `/mcp` require one, and `/api/health` stays open. The service **refuses to start** with an
+empty set or a malformed pair (an empty set used to mean "no auth"); for a local dev instance
+set `TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED=1`, never on a shared network. Every successful auth
+is logged with its client name, and each run records the authenticated client as
+`params.submitted_by`; a submitted `engine_ref` must be branch/tag/SHA-shaped (letters, digits,
+`.`, `_`, `/`, `-`; no leading `-`, no `..`, no shell metacharacters) or the API answers 400.
+
+The listener is plain HTTP unless **both** `TEZ_DASHBOARD_TLS_CERT` and `TEZ_DASHBOARD_TLS_KEY`
+are set (uvicorn then terminates TLS; the student-portal listener shares the same termination,
+so point the Tunnel origin at `https://` in that case). Without them the service logs a
+startup warning: bearer tokens and run logs are not encrypted on the wire.
+
+A background probe checks every Proxmox node's API endpoint every 30s and records
+`last_ok`/`last_error` per node; `GET /api/health` carries the recorded map under `nodes`, and
+`GET /api/nodes` carries it under `health` (`?refresh=1` probes now). `PUT /api/nodes` refuses
+an endpoint change that would silently move a stored token to a new host: supply the new
+host's token, or pass `confirm_token_reuse: true` to keep the stored one deliberately.
 
 ## API (bearer token, `Authorization: Bearer <token>`)
 
 | Route | What |
 |---|---|
-| `GET /api/health` | liveness + service identity |
+| `GET /api/health` | liveness, service identity, recorded node health |
 | `GET /api/comps`, `GET /api/comps/{id}` | competition summaries / detail (from the comps repo) |
 | `PUT /api/comps/{id}/compfile`, `/boxes[...]`, `/injects[...]`, `/packet` | competition editing (same contract as the old webui) |
-| `GET /api/nodes`, `PUT /api/nodes` | the node catalog (masked — tokens are write-only) |
+| `GET /api/nodes`, `PUT /api/nodes` | the node catalog (masked — tokens are write-only) + recorded node health |
 | `POST /api/runs` | submit `{comp_id, action, engine_ref?, teams?, scoring_vmid?, team_identifiers?, engine_mgmt_ip?, nodes?, engine_node?, team_node?, params?}` |
+| `POST /api/ranges/retire` | retire a range reclaimed outside the queue (`{range\|run, by, force?}`); refused while it still records live VMs unless `force` is set |
 | `GET /api/runs`, `GET /api/runs/{id}` | run records (`state`, `stage`, timings, rc) |
 | `GET\|PUT /api/ranges/{id}/student-portal` | publication state and toggle for the range |
 | `GET /api/ranges` | ranges derived from run workspaces (state, retire, runs) |
@@ -155,7 +181,7 @@ the graceful stop so an open SSE stream cannot make systemd time out and abort t
 | `GET /api/runs/{id}/events?since=N` | event cursor recovery (no polling loops needed) |
 | `GET /api/runs/{id}/events/stream` | SSE of live run events |
 | `GET /api/runs/{id}/artifacts` | collected evidence tree |
-| `GET /api/runs/{id}/artifacts/file?path=` | one artifact file (paths under the run's evidence tree only) |
+| `GET /api/runs/{id}/artifacts/file?path=` | one artifact file (paths under the run's evidence tree only; secret shapes — `.env`, `.jar`, keys, credlists — are refused) |
 | `GET /api/runs/{id}/inventory` | the range's deployed infrastructure, projected from its workspace |
 | `GET /api/runs/{id}/diagnosis`, `GET /api/ranges/{id}/diagnosis` | deterministic triage: headline, quoted cause, next step (see **Diagnosis**) |
 
@@ -284,8 +310,12 @@ list.
 `watch_run(run_id)` subscribes the MCP session: stage/lifecycle events are then **pushed**
 as `notifications/message` on the session's stream (structured `data`:
 `{type: "run_event", run_id, kind, stage, ...}`) until `unwatch_run` or the session ends.
-`get_run_events(run_id, since)` recovers missed events after a reconnect — the cursor is
-the event sequence number.
+It replays the event cursor from `since` on subscribe, and for a run that is already terminal
+it returns the terminal event and says the stream is closed instead of promising a push that
+cannot come; `get_run_events(run_id, since)` recovers missed events after a reconnect — the
+cursor is the event sequence number — and reports the same `closed` flag. An SSE client
+(`GET /api/runs/{id}/events/stream?since=`) gets the same replay and the stream ends when the
+run does.
 
 Two facts a pusher must respect: every event a run records is published to the event bus by
 `RunManager._emit` (recording without publishing left `watch_run` and the SSE stream silent),

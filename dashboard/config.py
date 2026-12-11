@@ -102,13 +102,38 @@ def default_engine_ref():
 
 
 def tokens():
-    # client-name=token pairs; the token is what authenticates, the name labels it.
+    # client-name=token pairs; the token is what authenticates, the name labels it for audit.
+    # A malformed pair is an error, never a silent drop: dropping every pair used to leave an
+    # empty token set, which read as "no auth configured" and served the whole API open.
     out = {}
     for pair in (os.environ.get("TEZ_DASHBOARD_TOKENS") or "").split(","):
-        if "=" in pair:
-            name, token = pair.split("=", 1)
-            out[token.strip()] = name.strip()
+        if not pair.strip():
+            continue
+        name, sep, token = pair.partition("=")
+        name, token = name.strip(), token.strip()
+        if not sep or not name or not token:
+            raise ValueError(
+                f"TEZ_DASHBOARD_TOKENS has a malformed entry {pair.strip()!r}: "
+                f"expected comma-separated client-name=token pairs")
+        out[token] = name
     return out
+
+
+def allow_unauthenticated():
+    """Local-dev escape hatch for an empty token set. Never set it on a shared network."""
+    return os.environ.get("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED") == "1"
+
+
+def tls_files():
+    """Optional TLS for the dashboard listener: both cert and key, or neither."""
+    cert = (os.environ.get("TEZ_DASHBOARD_TLS_CERT") or "").strip()
+    key = (os.environ.get("TEZ_DASHBOARD_TLS_KEY") or "").strip()
+    if not cert and not key:
+        return None
+    if not cert or not key:
+        raise ValueError("set both TEZ_DASHBOARD_TLS_CERT and TEZ_DASHBOARD_TLS_KEY "
+                         "(or neither) — a listener cannot serve TLS with half a pair")
+    return {"ssl_certfile": cert, "ssl_keyfile": key}
 
 
 def host():

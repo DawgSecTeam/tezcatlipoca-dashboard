@@ -12,10 +12,19 @@ TEZ_GCP_CREDENTIALS_PATH.
 """
 
 import json
+import logging
 import os
 import re
+import ssl
+import threading
+import time
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit
 
 from dashboard import config
+
+log = logging.getLogger(__name__)
 
 PROXMOX = "proxmox"
 GCP = "gcp"
@@ -47,10 +56,19 @@ def load():
     return {"balancing": data.get("balancing") or {}, "nodes": data.get("nodes") or []}
 
 
-def save(nodes, balancing):
+def _endpoint_origin(endpoint):
+    """Scheme+authority of a Proxmox endpoint: what a token is scoped to."""
+    try:
+        parts = urlsplit(str(endpoint or ""))
+    except ValueError:
+        return str(endpoint or "")
+    return parts.scheme.lower(), parts.netloc.lower()
+
+
+def save(nodes, balancing, confirm_token_reuse=False):
     # The UI round-trips a masked catalog: an entry with no token keeps the stored one.
-    old = {n["name"]: {"token": n.get("token"), "credentials": n.get("credentials")}
-           for n in load()["nodes"]}
+    old = {n["name"]: {"token": n.get("token"), "credentials": n.get("credentials"),
+                       "endpoint": n.get("endpoint")} for n in load()["nodes"]}
     clean, seen = [], set()
     for raw in nodes:
         platform = str(raw.get("platform") or PROXMOX)
@@ -66,8 +84,25 @@ def save(nodes, balancing):
             raise ValueError(f"duplicate node name {node['name']!r}")
         seen.add(node["name"])
         secret_key = "credentials" if platform == GCP else "token"
+        previous = old.get(node["name"]) or {}
         if not node.get(secret_key):
-            node[secret_key] = (old.get(node["name"]) or {}).get(secret_key) or ""
+            # The masked round-trip keeps the stored secret ONLY while the target is the same.
+            # Re-using it after an endpoint edit sent the estate token to whatever host the
+            # editor named (the token is injected into every run's env), so a changed target
+            # needs the secret supplied for that target, or an explicit reuse confirmation.
+            changed = previous.get(secret_key) and \
+                _endpoint_origin(previous.get("endpoint")) != _endpoint_origin(node.get("endpoint"))
+            if changed and not confirm_token_reuse:
+                raise ValueError(
+                    f"node {node['name']!r} changed its endpoint "
+                    f"({previous.get('endpoint')!r} -> {node.get('endpoint')!r}); supply its "
+                    f"token for the new host, or pass confirm_token_reuse to keep the stored "
+                    f"one deliberately")
+            if changed:
+                log.warning("node %r changed its endpoint to %r with confirm_token_reuse: "
+                            "keeping the token stored for the previous host",
+                            node["name"], node.get("endpoint"))
+            node[secret_key] = previous.get(secret_key) or ""
         clean.append(node)
     path = catalog_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,3 +158,62 @@ def run_list(catalog, names):
             "nodes": [{**{k: by_name[x].get(k) for k in FIELDS},
                        "platform": PROXMOX,
                        "token_env": token_env_for(x)} for x in names]}
+
+
+# ---- node health (F-072: a dead estate must be visible, not inferred from a stale catalog) ----
+
+HEALTH_TTL = 30          # seconds between the service's background probes
+_PROBE_TIMEOUT = 3       # seconds per endpoint; the health loop must not pile up
+_health = {}             # node name -> {ok, checked_at, last_ok, last_error}
+_health_lock = threading.Lock()
+
+
+_PROBE_TLS = ssl.create_default_context()
+_PROBE_TLS.check_hostname = False
+_PROBE_TLS.verify_mode = ssl.CERT_NONE
+
+
+def _probe(node):
+    """One reachability read of a Proxmox endpoint: is the API answering, or why not.
+
+    The probe deliberately sends NO token and does not verify the certificate (Proxmox ships
+    self-signed by default): it answers "is the host alive", and a background loop must not
+    paint a stored estate token across the network. Any HTTP status counts as alive."""
+    url = str(node.get("endpoint") or "").rstrip("/") + "/api2/json/version"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url), timeout=_PROBE_TIMEOUT,
+                                    context=_PROBE_TLS) as resp:
+            resp.read(1)
+        return True, ""
+    except urllib.error.HTTPError as e:  # a 401/403 still proves the listener is up
+        e.close()
+        return True, ""
+    except Exception as e:  # DNS, refused, timeout, ... — one availability fact
+        return False, f"{type(e).__name__}: {e}"
+
+
+def health(catalog=None, refresh=False):
+    """Last-ok/last-error per Proxmox node; probes now only when `refresh` is set.
+
+    The service probes on a timer and GET /api/nodes reads the recorded result, so a page
+    load never blocks on an unreachable estate; `?refresh=1` asks for a live check."""
+    if refresh:
+        catalog = catalog if catalog is not None else load()
+        now = time.time()
+        rows = {}
+        for n in catalog.get("nodes") or []:
+            if (n.get("platform") or PROXMOX) != PROXMOX or not n.get("endpoint"):
+                continue
+            ok, error = _probe(n)
+            previous = _health.get(n["name"]) or {}
+            rows[n["name"]] = {
+                "ok": ok,
+                "checked_at": now,
+                "last_ok": now if ok else previous.get("last_ok"),
+                "last_error": "" if ok else error,
+            }
+        with _health_lock:
+            _health.clear()
+            _health.update(rows)
+    with _health_lock:
+        return {name: dict(row) for name, row in _health.items()}

@@ -20,6 +20,25 @@ from pathlib import Path
 SLACK_BEFORE = 60      # the harness writes test.json a few seconds after the driver starts
 SLACK_AFTER = 300      # evidence flush + report ingest land after the process exits
 
+# Evidence archives are also where the engine stores secret material: a scrim's
+# `blue-*/scrim.env` carries every password, `.jars/admin.jar` a live admin session, and
+# collection keeps keys/creds beside the reports. The archive is served file-by-file, so
+# these shapes must never be selectable (F-058).
+_SECRET_SUFFIXES = (".env", ".jar", ".key", ".pem", ".p12", ".pfx", ".jks", ".keystore")
+_SECRET_NAMES = frozenset({"credentials.txt", "passwords.json", ".deploy_state.json",
+                           "event.conf", "linux.credlist", "id_rsa", "id_ed25519"})
+
+
+def servable_artifact(root, rel):
+    """The resolved file `rel` under `root`, or None when it is outside or secret-shaped."""
+    root = Path(root).resolve()
+    path = (root / rel).resolve()
+    if root not in path.parents or not path.is_file():
+        return None
+    if path.name in _SECRET_NAMES or path.name.lower().endswith(_SECRET_SUFFIXES):
+        return None
+    return path
+
 
 def _created(test):
     raw = test.get("created_at")

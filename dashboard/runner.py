@@ -21,8 +21,17 @@ import importlib.util
 from pathlib import Path
 
 from dashboard import config, estate, evidence, nodes, ranges, workspaces
+from dashboard.comps_api import COMP_ID_RE
 
 log = logging.getLogger(__name__)
+
+# Flags that decide WHICH workspace/host/identity a driver acts on. `extra_args` is appended
+# AFTER the driver's own flags and argparse keeps the LAST value, so a caller embedding one of
+# these could drive (or destroy) another range past every queue guard — the run record would
+# still name the guarded workspace (F-069). Production uses `extra_args` for harness knobs
+# (`--red-storage`, `--red-mode`), so the flags themselves are refused rather than the field.
+RUNNER_OWNED_FLAGS = frozenset({"--comp-dir", "--engine-ip", "--teams", "--scoring-vmid",
+                                "--team-identifiers", "--nodes", "--platform"})
 
 PHASE_NAMES = {
     1: "cleanup", 2: "engine_template", 3: "prepare_engine", 4: "golden_set",
@@ -128,10 +137,32 @@ def missing_driver_deps(spec=importlib.util.find_spec):
     return missing
 
 
+def valid_comp_id(comp_id):
+    """A competition name is ONE path component under the competitions checkout."""
+    return bool(COMP_ID_RE.match(str(comp_id or "")))
+
+
+def _checked_extra_args(params):
+    """The caller's extra driver flags, refusing any that the queue itself owns."""
+    raw = (params or {}).get("extra_args") or []
+    extra = raw.split() if isinstance(raw, str) else [str(a) for a in raw]
+    for arg in extra:
+        flag = arg.split("=", 1)[0]
+        # argparse accepts unambiguous long-option prefixes (`--comp-d` means `--comp-dir`),
+        # so an exact-name deny list is bypassable; refuse any prefix of an owned flag.
+        owned = next((f for f in RUNNER_OWNED_FLAGS if f.startswith(flag)), None)
+        if owned:
+            raise RunRefused(
+                f"extra_args may not set {flag} (the queue's {owned}): the queue owns it, "
+                f"and a later duplicate would override the workspace/identity this run was "
+                f"guarded for")
+    return extra
+
+
 def build_command(action, comp_id, ws, params, nodes_file=None):
     # The drivers an operator would type, with the workspace as the comp dir.
     py, ws = sys.executable, str(ws)
-    extra = [str(a) for a in (params.get("extra_args") or [])]
+    extra = _checked_extra_args(params)
     if action in RESUME_ACTIONS:
         # The workspace's own document says how far it got and whether the range was meant to
         # stay held; a resume re-enters at the phase that failed rather than at the one that
@@ -261,6 +292,9 @@ class RunManager:
         # Serializes the lifecycle check with its run insert: two simultaneous Starts both
         # read "no lifecycle operation" and both created a row.
         self._submit_lock = threading.Lock()
+        # How long a SIGKILLed orphan driver gets to disappear before its reclaim is left to
+        # a human: a driver that survives still holds the workspace the reclaim would rewrite.
+        self.orphan_kill_grace = 5.0
 
     # ---- startup reconciliation ----
 
@@ -271,6 +305,12 @@ class RunManager:
         left `queued`/`running` by a dead worker is unmanageable forever — and a `queued`
         row is what makes its range board as `building` (2026-10-15 run-31072cb0, stuck six
         hours; its worker died unpacking a None record before the try block).
+
+        Reconciling a row is an ACTION with consequences (a killed driver, a released
+        worktree, a reclaim destroy), so the intent is written to the row before it is taken
+        (`reclaim_state="pending"`) and this method resumes intents a previous crash left
+        behind: a second crash in the window used to lose the reclaim and its terminal event
+        forever (F-096).
         """
         with self._lock:
             live = set(self._procs)
@@ -278,9 +318,29 @@ class RunManager:
                    if r["state"] in ranges.IN_FLIGHT and r["id"] not in live]
         for run in orphans:
             run_id = run["id"]
+            pgid = run.get("pgid") or run.get("pid")
+            settled = self._terminate_orphan(pgid)
             error = "orphaned: no worker after service restart"
-            self.store.update_run(run_id, state="failed", ended_at=time.time(), error=error)
+            fields = {"state": "failed", "ended_at": time.time()}
+            if settled:
+                if pgid:
+                    fields["terminated_pid"] = pgid
+                if self._owns_workspace(run, "failed"):
+                    # The intent, persisted BEFORE the reclaim acts: the next start finishes
+                    # a reclaim this process dies before submitting.
+                    fields["reclaim_state"] = "pending"
+            else:
+                error += (f"; driver process group {pgid} survived SIGKILL after the grace "
+                          f"period — the reclaim is left for manual intervention")
+                fields["reclaim_state"] = "manual"
+            fields["error"] = error
+            self.store.update_run(run_id, **fields)
             self._append_run_log(run, f"failed: {error}")
+            # The orphan's worker never reached its `finally`: scrub the log the driver wrote
+            # (the banner class, F-056) and release the engine worktree whose .env copy holds
+            # the estate token (F-070).
+            self._scrub_run_log(run)
+            self._release_orphan_worktree(run)
             self._emit(run_id, "state", data={"state": "failed", "orphaned": True,
                                                "error": error})
             log.warning("closed orphaned run %s (%s/%s): %s", run_id, run["comp_id"],
@@ -288,17 +348,91 @@ class RunManager:
         # A restart used to close the row and leave a fully live estate behind: run-425e6b8d
         # was orphaned at 19:56 with engine, 8 team boxes and red01 up, and five later scrims
         # adopted that range. Reclaim only what the orphan itself built.
-        for run in orphans:
-            closed = self.store.get_run(run["id"]) or run
-            if self._owns_workspace(closed, "failed"):
-                self._auto_reclaim(closed, closed.get("returncode"))
         # A teardown killed between tiers leaves the range half destroyed and nothing re-runs it
         # (live 2026-12-07: two destroys died with the service and the ranges sat until the next
-        # day). A destroy is idempotent and journal-resumable, so re-submit the same one.
+        # day). A destroy is idempotent and journal-resumable, so re-submit the same one. This
+        # runs BEFORE the reclaim intents so a reclaim whose destroy already exists (a crash
+        # after `submit` but before the journal update) adopts it instead of tearing down twice.
         for run in orphans:
             if run.get("action") == "destroy":
                 self._requeue_teardown(run)
+        # Every pending intent is resumed here — the ones just written and the ones a crashed
+        # start left.
+        for run in self.store.list_runs():
+            if run.get("reclaim_state") != "pending":
+                continue
+            ws = Path(run["run_dir"]) / "comp" if run.get("run_dir") else None
+            # A crash after `submit` but before the journal update leaves BOTH the pending
+            # intent and the destroy run it submitted. Adopt that run: submitting a second
+            # teardown would put two writers on one range.
+            live = self._live_run_for(str(ws), ("destroy",)) if ws else None
+            if live is not None:
+                self.store.update_run(run["id"], reclaim_state="submitted",
+                                      reclaim_run=live["id"])
+                self._append_run_log(run, f"reclaim already submitted: {live['id']}")
+                self._emit(run["id"], "lifecycle",
+                           data={"state": "failed", "auto_reclaim_run": live["id"]})
+                continue
+            self._auto_reclaim(run, run.get("returncode"))
         return [run["id"] for run in orphans]
+
+    def _terminate_orphan(self, pgid):
+        """SIGKILL the orphan's recorded process group; False if it survives the grace.
+
+        The driver is spawned with `start_new_session=True`, so its pid IS its process group
+        id and `killpg` takes the whole driver tree down. Without this a restart leaves the
+        old driver driving the range while the new lifetime submits a reclaim on the same
+        workspace — two processes mutating one range with no lock between them (F-094).
+        """
+        try:
+            pgid = int(pgid)
+        except (TypeError, ValueError):
+            return True
+        # 0/1 are never a driver: killpg(0) would signal this process's own group and
+        # killpg(1) init. A corrupt record must cost a reclaim, not the host.
+        if pgid <= 1:
+            return True
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            return True
+        except OSError as exc:
+            log.warning("cannot SIGKILL orphan process group %s: %s", pgid, exc)
+        deadline = time.monotonic() + self.orphan_kill_grace
+        while True:
+            try:
+                os.kill(pgid, 0)
+            except ProcessLookupError:
+                return True
+            except OSError:
+                return False
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.1)
+
+    def _release_orphan_worktree(self, run):
+        """Release an orphaned worker's engine worktree — run scratch, not the range.
+
+        `_run`'s finally does this for every run it finished; an orphaned worker never ran
+        it, so the worktree (and the `engine/.env` copy carrying the estate token and the
+        `proxmox` key) outlived the run that owned it (F-070). The secret copies go first even
+        if the worktree removal fails: the token must not outlive the run.
+        """
+        run_dir = (run or {}).get("run_dir")
+        if not run_dir or not Path(run_dir).is_dir():
+            return
+        worktree = Path(run_dir) / "engine"
+        for secret in (worktree / ".env", worktree / "proxmox"):
+            try:
+                secret.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("cannot remove %s from the orphaned worktree: %s", secret, exc)
+        try:
+            workspaces.release(Path(run_dir), self._range_retired(run))
+        except Exception:
+            log.exception("cannot release the worktree of orphaned run %s", run.get("id"))
+        subprocess.run(["git", "-C", str(self.engine_repo), "worktree", "prune"],
+                       capture_output=True)
 
     def reconcile_requests(self):
         """Resolve reset requests left `approved` by a crash, a restart or a fast run.
@@ -329,6 +463,7 @@ class RunManager:
 
     def ensure_repos(self):
         self.runs_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.runs_dir, 0o700)
         for repo, url, label in ((self.engine_repo, config.engine_repo_url(), "engine"),
                                  (self.comps_repo, config.competitions_repo_url(),
                                   "competitions")):
@@ -360,9 +495,18 @@ class RunManager:
     # ---- lifecycle ----
 
     def submit(self, comp_id, action, engine_ref=None, params=None):
+        # A competition name is joined onto the competitions checkout and onto run paths: a
+        # separator or `..` reaches OUTSIDE the checkout at submit (seed, COMPFILE read) while
+        # the run record still names the submitted competition (F-069).
+        if not valid_comp_id(comp_id):
+            raise RunRefused(f"invalid competition id {comp_id!r}: a competition name is one "
+                             f"path component under the competitions checkout")
         params = dict(params or {})
         # Internal workspace targeting is manager-owned, not a caller-supplied override.
         params.pop("_destroy_comp_dir", None)
+        # Runner-owned driver flags are refused before any work: the same check guards the
+        # command built later, but a refusal here costs no fetch/worktree and reaches the client.
+        _checked_extra_args(params)
         # No ref named -> the service's pinned default (config.default_engine_ref): v0.3.0
         # is the estate release, and a worktree cut at an older revision reads a state
         # shape this service no longer projects.
@@ -413,6 +557,10 @@ class RunManager:
         run_id = "run-" + uuid.uuid4().hex[:8]
         run_dir = self.runs_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
+        # The run log holds the driver's deploy banner; the dir holds the whole run's debris.
+        os.chmod(run_dir, 0o700)
+        (run_dir / "run.log").touch(exist_ok=True)
+        os.chmod(run_dir / "run.log", 0o600)
         # A scrim normally DEPLOYS its own range, so it seeds its own workspace — but
         # --skip-deploy/--resume-event run against the range an earlier deploy built, whose
         # secrets (teams.json) and ownership live in THAT workspace: seeding a fresh one made
@@ -828,7 +976,10 @@ class RunManager:
         worktree is deleted when the run ends, so a relative value leaves a range whose key
         cannot be found at teardown (2026-10-14, run-3aaf37f1, four attempts).
         """
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PATH": config.driver_path()}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PATH": config.driver_path(),
+               # The deploy banner prints every credential; this log is captured to disk and
+               # served over HTTP, so ask the engine to redact the console (F-056/F-070).
+               "TEZ_REDACT_CONSOLE": "1"}
         # A6: the engine's teardown_stage copies the run's test folder here BEFORE it
         # destroys the comp workspace — the workspace is destroy-bound, the run dir outlives
         # it, so evidence survives the range it came from (run-14ac7f14: 30MB of team logs
@@ -921,7 +1072,11 @@ class RunManager:
         values = set()
         flat = estate.load_flat(ws)
         for key, value in flat.items():
-            if not any(word in key for word in ("password", "token", "secret", "cred")):
+            # Team passwords live under the single flat key `teams` (the roster/secrets
+            # sections flatten into it), so a *password*-shaped key filter missed every one
+            # of them (F-056).
+            if key != "teams" and not any(word in key for word in
+                                          ("password", "token", "secret", "cred")):
                 continue
             if isinstance(value, str) and len(value) >= 8:
                 values.add(value)
@@ -958,6 +1113,9 @@ class RunManager:
             if scrubbed != text:
                 Path(path).write_text(scrubbed)
                 log.warning("scrubbed %d secret value(s) from %s", len(secrets), path)
+            # A log written before the 0600-on-creation fix stays 0644; scrub time is the
+            # last moment this process touches it.
+            os.chmod(path, 0o600)
         except Exception:  # a scrub must never fail the run that already finished
             log.exception("could not scrub the run log for %s", run.get("id"))
 
@@ -978,6 +1136,8 @@ class RunManager:
                 if fh.tell():
                     fh.write("\n")
                 fh.write(f"[dashboard] {message}\n")
+            # Covers a log created before the 0600-on-creation fix.
+            os.chmod(path, 0o600)
         except OSError as exc:
             log.warning("cannot append to run log %s: %s", path, exc)
 
@@ -1015,6 +1175,7 @@ class RunManager:
             # `log` is the module logger; the file handle gets its own name so a run's
             # output stream can never shadow the service log.
             log_fh = open(record["log_path"], "w")
+            os.chmod(record["log_path"], 0o600)
             log_fh.write(f"$ engine {engine_used['ref']} @ {engine_used['commit'][:12]}\n")
             log_fh.write("$ " + " ".join(cmd) + "\n")
             log_fh.flush()
@@ -1034,7 +1195,10 @@ class RunManager:
                                     start_new_session=True, env=child_env)
             with self._lock:
                 self._procs[run_id] = proc
-            self.store.update_run(run_id, pid=proc.pid)
+            # The process GROUP id, which `start_new_session=True` makes equal to the pid: a
+            # restart kills this to stop the whole driver tree before reclaiming under it
+            # (F-094). A pid alone would leave its children driving the range.
+            self.store.update_run(run_id, pid=proc.pid, pgid=proc.pid)
             # The cancel may have landed between the pre-flight check and Popen; signal the
             # process now instead of letting a full deploy run under a teardown.
             if self._cancel_requested(run_id):
@@ -1178,6 +1342,9 @@ class RunManager:
         # rests as `cancelled`, not `failed`, and never reclaims — and a deploy that
         # crashed before recording any VM reclaims nothing (no-op by design below).
         if state in ("failed", "cancelled") and self._owns_workspace(run, state):
+            # The intent is persisted BEFORE the reclaim is submitted: a crash in that window
+            # leaves `reclaim_state=pending`, and the next start resumes it (F-096).
+            self.store.update_run(run_id, reclaim_state="pending")
             self._auto_reclaim(run, rc, state=state)
         # An approved reset request rides the redeploy run that resolves it: a clean exit
         # is `done`, anything else is `failed` (the team's chip frees the box either way —
@@ -1220,11 +1387,19 @@ class RunManager:
         walking the estate document — rather than reaching for Proxmox from the dashboard.
         Reclaim failures are logged onto the failed run itself: the deploy already failed,
         and a second traceback from the cleanup must not bury the first cause.
+
+        The row's `reclaim_state` is the journal: `pending` is written by the caller before
+        this acts, and this transitions it to `submitted` (with the reclaim run linked) or
+        `skipped`. A resumed `pending` therefore submits exactly the reclaim the crash lost,
+        and a row already `submitted` never announces its reclaim event twice (F-096).
         """
         run_id = run["id"]
+        if run.get("reclaim_state") in ("submitted", "manual"):
+            return
         ws = Path(run["run_dir"]) / "comp" if run.get("run_dir") else None
         if not ws or not ws.is_dir():
             log.info("auto-reclaim for %s: no workspace to walk, nothing to reclaim", run_id)
+            self.store.update_run(run_id, reclaim_state="skipped")
             self._append_run_log(run, "reclaim skipped: workspace missing")
             return
         if not ranges.has_vms(ws):
@@ -1243,8 +1418,10 @@ class RunManager:
                                    "reason": f"auto-reclaim after {run_id} {state} (rc={rc})"})
         except Exception as exc:  # the deploy already failed: a refused reclaim is a note,
             log.warning("auto-reclaim for %s refused: %s", run_id, exc)
+            self.store.update_run(run_id, reclaim_state="skipped")
             self._append_run_log(run, f"auto-reclaim refused: {exc}")
             return
+        self.store.update_run(run_id, reclaim_state="submitted", reclaim_run=created["id"])
         log.warning("auto-reclaim destroy %s submitted for %s %s (%s)",
                     created["id"], run.get("action"), run_id, state)
         self._append_run_log(run, f"auto-reclaim destroy submitted: {created['id']}")

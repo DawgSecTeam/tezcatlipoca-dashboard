@@ -1,10 +1,78 @@
 """In-process run event bus: threads publish, SSE/MCP subscribers receive.
 
 Every publish also lands in the store first (see run_manager), so this bus is
-best-effort live delivery; the event cursor is the source of truth for recovery."""
+best-effort live delivery; the event cursor is the source of truth for recovery. A
+subscriber therefore replays `snapshot()` first and then follows the live queue — subscribe
+BEFORE reading, or an event lands in the gap and the subscriber waits on keepalives forever.
+A run's terminal state also closes its stream: a failed/orphaned run has no later event to
+push, so "wait for the push" must not mean "wait forever"."""
 
 import asyncio
+import json
 import threading
+
+# The states a run never leaves (the store's terminal set).
+TERMINAL_STATES = ("succeeded", "failed", "cancelled")
+
+
+def snapshot(store, run_id, since=0):
+    """Every stored event after `since`, plus whether the stream is over (`closed`)."""
+    nxt, events = store.get_events(run_id, since)
+    run = store.get_run(run_id) or {}
+    return {"next": nxt, "events": events,
+            "closed": run.get("state") in TERMINAL_STATES, "state": run.get("state")}
+
+
+def is_terminal_event(event):
+    """Whether an event IS the run's end: a lifecycle/state event carrying a terminal state.
+
+    The auto-reclaim announcement is emitted after the terminal event and also carries the
+    failed state; it is bookkeeping, so it is not a second end.
+    """
+    return (event.get("state") in TERMINAL_STATES
+            and "auto_reclaim_run" not in event)
+
+
+async def stream(bus, store, run_id, since=0):
+    """SSE frames for `run_id`: replay persisted events from `since`, then live ones.
+
+    The queue is subscribed before the read so nothing falls between them; an event that
+    was both replayed and pushed is skipped by sequence number. The generator ends after a
+    terminal event, and also when the record says the run is over (a run torn by a restart
+    can close without its terminal event having been written to the stream).
+    """
+    queue = bus.subscribe(run_id)
+    delivered = since
+    try:
+        snap = snapshot(store, run_id, since)
+        for event in snap["events"]:
+            delivered = max(delivered, event["seq"])
+            yield f"data: {json.dumps(event)}\n\n"
+        if snap["closed"]:
+            return
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=15)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+                # Re-read on an idle tick: it catches a terminal event published into a gap
+                # and a record closed by another writer, either of which would otherwise
+                # leave the subscriber on an endless keepalive stream.
+                snap = snapshot(store, run_id, delivered)
+                for event in snap["events"]:
+                    delivered = max(delivered, event["seq"])
+                    yield f"data: {json.dumps(event)}\n\n"
+                if snap["closed"]:
+                    return
+                continue
+            if event["seq"] <= delivered:
+                continue
+            delivered = event["seq"]
+            yield f"data: {json.dumps(event)}\n\n"
+            if is_terminal_event(event):
+                return
+    finally:
+        bus.unsubscribe(run_id, queue)
 
 
 class EventBus:

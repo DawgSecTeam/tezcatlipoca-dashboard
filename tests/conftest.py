@@ -7,11 +7,17 @@ each failing with "the service interpreter cannot import websocket", which reads
 code break rather than the environment mistake it is. Fail here instead.
 """
 
+import os
 import sys
 
 import pytest
 
 from dashboard.runner import missing_driver_deps
+
+# The suite predates F-066's fail-closed default: many fixtures build the app with no
+# TEZ_DASHBOARD_TOKENS and expect open access. That is exactly the dev mode the explicit
+# flag names; tests that exercise the fail-closed path delete this variable themselves.
+os.environ.setdefault("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED", "1")
 
 _missing = missing_driver_deps()
 if _missing:

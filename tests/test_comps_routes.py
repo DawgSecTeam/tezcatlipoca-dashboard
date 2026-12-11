@@ -92,6 +92,35 @@ class CompsRoutesTest(unittest.TestCase):
         bad = {"name": "x", "endpoint": "", "node": "pve1", "datastore": "store-a"}
         self.assertEqual(self.client.put("/api/nodes", json={"nodes": [bad]}).status_code, 400)
 
+    def test_a_node_endpoint_edit_needs_a_token_for_the_new_host(self):
+        """F-068: the masked round-trip must not move the stored estate token to a new host."""
+        node = {"name": "node-a", "endpoint": "https://node-a.example:8006", "node": "pve1",
+                "datastore": "store-a", "engine_base_vmid": 901, "token": "estate-token"}
+        self.assertEqual(self.client.put("/api/nodes", json={"nodes": [node]}).status_code, 200)
+        masked = self.client.get("/api/nodes").json()["nodes"][0]
+        moved = {**masked, "endpoint": "https://attacker.example:8006"}
+        r = self.client.put("/api/nodes", json={"nodes": [moved]})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("changed its endpoint", r.json()["detail"])
+        # Neither the failure nor any nodes read leaks the token back to the caller.
+        self.assertNotIn("estate-token", json.dumps(self.client.get("/api/nodes").json()))
+        self.assertEqual(self.client.get("/api/nodes").json()["nodes"][0]["endpoint"],
+                         "https://node-a.example:8006")
+        # The explicit reuse confirmation is the only way a changed host keeps it.
+        r = self.client.put("/api/nodes", json={"nodes": [moved], "confirm_token_reuse": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotIn("estate-token", json.dumps(self.client.get("/api/nodes").json()))
+
+    def test_nodes_response_carries_recorded_health(self):
+        from dashboard import nodes as node_mod
+        node_mod._health.clear()
+        self.assertEqual(self.client.get("/api/nodes").json()["health"], {})
+        node = {"name": "node-a", "endpoint": "https://node-a.example:8006", "node": "pve1",
+                "datastore": "store-a", "token": "sec"}
+        self.client.put("/api/nodes", json={"nodes": [node]})
+        # GET serves the recorded result; the fake endpoint is never dialed by a page read.
+        self.assertIsInstance(self.client.get("/api/nodes").json()["health"], dict)
+
 
 if __name__ == "__main__":
     unittest.main()

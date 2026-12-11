@@ -169,6 +169,10 @@ def range_view(key, runs, reclaim=None):
         "key": key,
         "comp_id": runs[0]["comp_id"],
         "state": state,
+        # A retire record confirms the workspace was reclaimed, but the estate document is
+        # the liveness authority (F-071): if it still lists VMs, say so instead of letting
+        # `state: retired` read like a clean teardown.
+        "retired_but_live": bool(reclaim and live_vms),
         # The platform is the run's own record (one range, one platform): a gcp range has a
         # project/zone endpoint and no Proxmox nodes, so the board must know which it is.
         "platform": flat.get("platform") or "proxmox",
@@ -255,7 +259,8 @@ _RUN_FIELDS = ("id", "action", "state", "stage", "returncode", "created_at", "st
                "engine_run_id")
 _PARAM_FIELDS = ("teams", "team", "boxes", "mode", "comp_dir", "_destroy_comp_dir", "nodes",
                  "engine_node", "team_node", "engine_mgmt_ip", "team_identifiers",
-                 "scoring_vmid", "start_after_deploy", "auto_reclaim", "platform")
+                 "scoring_vmid", "start_after_deploy", "auto_reclaim", "platform",
+                 "submitted_by")
 
 
 def run_view(run, detail=False):
@@ -298,6 +303,7 @@ def range_summary(rng, inventory, requests):
             nodes.add(row.get("node"))
     origin = origin_run(rng)
     summary = {field: rng[field] for field in ("id", "key", "comp_id", "state", "live",
+                                               "retired_but_live",
                                                "deploying", "tearing_down", "settled",
                                                "deploy_state", "deploy_failed",
                                                "deploy_phase",

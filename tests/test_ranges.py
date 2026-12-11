@@ -313,10 +313,13 @@ def test_the_retire_endpoint_records_an_orphan_reclaim(tmp_path, monkeypatch):
     store.update_run("run-o", state="succeeded", returncode=0)
 
     http = TestClient(create_app())
-    body = {"range": str(ws), "by": "destroy-competition.py --orphan-run run-o"}
+    # The external reclaim destroyed the VMs; the workspace document still lists them, so the
+    # retire must say so explicitly (F-071).
+    body = {"range": str(ws), "by": "destroy-competition.py --orphan-run run-o", "force": True}
     assert http.post("/api/ranges/retire", json=body).status_code == 200
     row = http.get("/api/ranges").json()[0]
     assert row["state"] == "retired" and row["has_recorded_vms"] is False
+    assert row["retired_but_live"] is True
     assert row["retired_by"] == body["by"]
     # `--orphan-run` names the estate document's run id, not the workspace path.
     doc = json.loads((ws / "estate-state.json").read_text())

@@ -22,11 +22,22 @@ class BearerAuth(BaseHTTPMiddleware):
                 or not (path.startswith("/api") or path.startswith("/mcp")):
             return await call_next(request)
         tokens = config.tokens()
-        supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not tokens:
-            return await call_next(request)  # no tokens configured = local dev mode
-        if supplied and any(secrets.compare_digest(supplied, t) for t in tokens):
-            return await call_next(request)
+            if config.allow_unauthenticated():
+                request.state.client_name = "unauthenticated"
+                return await call_next(request)  # explicit dev mode, never a silent default
+            # Fail closed: an empty token set used to mean "no auth" (F-066). create_app
+            # refuses to start in this state; this is the request-level backstop.
+            log.error("refusing %s %s: no dashboard tokens configured", request.method, path)
+            return JSONResponse({"detail": "dashboard auth is not configured"},
+                                status_code=401)
+        supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        for token, name in tokens.items():
+            if supplied and secrets.compare_digest(supplied, token):
+                request.state.client_name = name
+                # Attribution for the audit trail: which labeled client submitted/read what.
+                log.info("authorized %s %s for client %r", request.method, path, name)
+                return await call_next(request)
         # Never log the supplied value: a mistyped token is still a credential.
         log.warning("unauthorized %s %s from %s", request.method, path,
                     request.client.host if request.client else "?")

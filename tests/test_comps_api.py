@@ -159,6 +159,47 @@ class WebUIServerTest(unittest.TestCase):
         self.assertEqual(self.client.put("/api/comps/t1/injects/02-x",
                                          json={"meta": bad, "body": ""}).status_code, 400)
 
+    def test_inject_description_file_cannot_escape_the_inject_dir(self):
+        """F-065: `description_file` is definition input and used to read/write anywhere."""
+        inj = self.comps / "t1" / "injects" / "01-a"
+        inj.mkdir(parents=True)
+        outside = Path(self.tmp.name) / "outside.md"
+        outside.write_text("not yours\n")
+        brief = {"title": "A"}
+        # write: an absolute path must not create/overwrite anything outside
+        r = self.client.put("/api/comps/t1/injects/01-a",
+                            json={"meta": {**brief, "description_file": str(outside)},
+                                  "body": "owned\n"})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertEqual(outside.read_text(), "not yours\n")
+        # write: `..` traversal refused
+        r = self.client.put("/api/comps/t1/injects/01-a",
+                            json={"meta": {**brief, "description_file": "../../escape.md"},
+                                  "body": "x"})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertFalse((self.comps / "t1" / "escape.md").exists())
+        # write: a symlink planted in the inject dir cannot smuggle the write out
+        (inj / "link.md").symlink_to(outside)
+        r = self.client.put("/api/comps/t1/injects/01-a",
+                            json={"meta": {**brief, "description_file": "link.md"}, "body": "x"})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertEqual(outside.read_text(), "not yours\n")
+        # read: the same escapes are refused
+        (inj / "inject.json").write_text(json.dumps({"description_file": str(outside)}))
+        self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
+        (inj / "inject.json").write_text(json.dumps({"description_file": "../../outside.md"}))
+        self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
+        (inj / "inject.json").write_text(json.dumps({"description_file": "link.md"}))
+        self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
+        # a normal relative name still round-trips
+        r = self.client.put("/api/comps/t1/injects/01-a",
+                            json={"meta": {**brief, "description_file": "notes.md"},
+                                  "body": "# notes\n"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((inj / "notes.md").read_text(), "# notes\n")
+        self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").json()["body"],
+                         "# notes\n")
+
     def test_compfile_keeps_unknown_keys(self):
         (self.comps / "t1/Compfile").write_text("name A\nquotient_ref abc123\n")
         self.client.put("/api/comps/t1/compfile",

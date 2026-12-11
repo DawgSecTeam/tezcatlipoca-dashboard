@@ -4,6 +4,7 @@ Durable across service restarts: a run's state/outcome and its stage events surv
 so a reconnecting client recovers via the event cursor instead of polling."""
 
 import json
+import os
 import secrets
 import sqlite3
 import threading
@@ -21,6 +22,12 @@ CREATE TABLE IF NOT EXISTS runs (
     -- calls a 0-interaction rehearsal `succeeded rc=0` (the estate's most repeated finding):
     -- the verdict existed only inside comp/.automated-tests/<key>/test.json.
     verdict TEXT, score INTEGER, gates TEXT, evidence_key TEXT, engine_run_id TEXT,
+    -- The driver's process group (it is spawned start_new_session, so pgid == its pid):
+    -- a restart must SIGKILL the whole tree before reclaiming the workspace under it.
+    pgid INTEGER, terminated_pid INTEGER,
+    -- Reconciliation journal: "pending" is written BEFORE a reclaim is submitted (so a crash
+    -- in that window is resumed by the next start), then "submitted"/"skipped"/"manual".
+    reclaim_state TEXT, reclaim_run TEXT,
     created_at REAL NOT NULL, started_at REAL, ended_at REAL
 );
 CREATE TABLE IF NOT EXISTS events (
@@ -60,6 +67,9 @@ class Store:
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(path), check_same_thread=False)
+        # The store holds every range token and every run's provenance: never group/world
+        # readable. Create default is umask-based (0644 under 022).
+        os.chmod(path, 0o600)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock:
@@ -69,7 +79,9 @@ class Store:
             columns = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
             for column, kind in (("verdict", "TEXT"), ("score", "INTEGER"),
                                  ("gates", "TEXT"), ("evidence_key", "TEXT"),
-                                 ("engine_run_id", "TEXT")):
+                                 ("engine_run_id", "TEXT"), ("pgid", "INTEGER"),
+                                 ("terminated_pid", "INTEGER"), ("reclaim_state", "TEXT"),
+                                 ("reclaim_run", "TEXT")):
                 if column not in columns:
                     # Additive only: an old data dir keeps every row, and a run recorded
                     # before this migration simply has a null verdict.
@@ -100,7 +112,8 @@ class Store:
 
     def update_run(self, run_id, **fields):
         allowed = {"state", "stage", "pid", "returncode", "error", "started_at", "ended_at",
-                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id"}
+                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id",
+                   "pgid", "terminated_pid", "reclaim_state", "reclaim_run"}
         sets = ", ".join(f"{k} = ?" for k in fields if k in allowed)
         vals = [v for k, v in fields.items() if k in allowed]
         with self._lock:
@@ -116,7 +129,8 @@ class Store:
         and the caller must not announce a transition.
         """
         allowed = {"state", "stage", "pid", "returncode", "error", "started_at", "ended_at",
-                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id"}
+                   "engine_head", "verdict", "score", "gates", "evidence_key", "engine_run_id",
+                   "pgid", "terminated_pid", "reclaim_state", "reclaim_run"}
         sets = ", ".join(f"{k} = ?" for k in fields if k in allowed)
         vals = [v for k, v in fields.items() if k in allowed]
         expected = tuple(expected)
