@@ -32,7 +32,7 @@ KNOWN = (PROXMOX, GCP)
 
 FIELDS = ("name", "platform", "endpoint", "node", "datastore", "engine_base_vmid",
           "engine_mgmt_ip", "engine_mgmt_gw", "jump_mgmt_ip", "ssh_host", "jump_template",
-          "weight", "max_teams", "project", "zone")
+          "weight", "max_teams", "project", "zone", "tls_fingerprint")
 REQUIRED = {"proxmox": ("name", "endpoint", "node", "datastore"),
             "gcp": ("name", "project", "zone")}
 _TOKEN_ENV = re.compile(r"[^A-Za-z0-9]+")

@@ -49,6 +49,12 @@ def test_run_list_carries_token_env_names_never_values():
     assert run["balancing"] == {"strategy": "capacity-fill"}
 
 
+def test_run_list_passes_a_node_tls_pin_to_the_engine():
+    nodes.save([_node(tls_fingerprint="AA:BB:CC")], {})
+    run = nodes.run_list(nodes.load(), ["node-a"])
+    assert run["nodes"][0]["tls_fingerprint"] == "AA:BB:CC"
+
+
 def test_run_list_refuses_unknown_and_tokenless_nodes():
     nodes.save([_node()], {})
     with pytest.raises(ValueError, match="unknown node"):
