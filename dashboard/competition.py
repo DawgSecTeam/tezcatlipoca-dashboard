@@ -93,17 +93,17 @@ def engine_status(ws, state):
         return None
     base_url = _engine_base_url(ip)
     try:
-        session = requests.Session()
-        verify = _verify_engine_tls()
-        if not verify:
-            session.verify = False
-        with warnings.catch_warnings():
+        with requests.Session() as session:
+            verify = _verify_engine_tls()
             if not verify:
-                warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
-            _login(session, base_url, state.get("scoring_password") or "")
-            r = session.get(f"{base_url}/api/engine", timeout=_TIMEOUT)
-            r.raise_for_status()
-            data = r.json()
+                session.verify = False
+            with warnings.catch_warnings():
+                if not verify:
+                    warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
+                _login(session, base_url, state.get("scoring_password") or "")
+                r = session.get(f"{base_url}/api/engine", timeout=_TIMEOUT)
+                r.raise_for_status()
+                data = r.json()
         if not isinstance(data, dict) or "competition_started" not in data:
             return None
         return data
