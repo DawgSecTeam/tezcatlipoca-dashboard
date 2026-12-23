@@ -5,33 +5,16 @@ node_modules
 dist/
 data/
 *.pyc
+.pytest_cache/
 
-# local-only: the reference clone of the estate toolkit, session helpers, scratch probes
+# local-only: the reference clone of the estate toolkit and session helpers
 /quetzalcoatl-kit/
-/lab/
-/.session-notes.md
 /.session-known-hosts
 /.ssh-ops-host.sh
-/live-policy.json
-/probe_*.py
-/sb.py
-/r[0-9]*.json
-/r4s.json
-/pt1.hujson
-/realm-now.json
-/run-now.json
+
+# scratch: overnight rehearsal launchers and preserved failure logs
+/.night/
+
+# local checkouts of the sibling repos
 /tezcatlipoca-engine/
 /tezcatlipoca-competitions/
-/bench_models.py
-/rd*.json
-/s[0-9]*.json
-/d[0-9]*.json
-/runlog.json
-/sb.py
-.c3run/
-.service.out
-.watch-run.sh
-.last-submit.json
-
-# scratch: overnight rehearsal launchers, probes and preserved failure logs
-/.night/
