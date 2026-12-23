@@ -35,7 +35,11 @@ try:  # nakon's catalog reads its own .env; never overrides an exported value
 except ImportError:
     pass
 
-app = FastAPI(title="tezcatlipoca-dashboard")
+# F-61: create_app() extends THIS app's router.routes into the main app — default docs
+# routes included — so the schema stayed reachable anonymously even with the main app's
+# docs disabled. Disable them here too; only the API routes should be copied over.
+app = FastAPI(title="tezcatlipoca-dashboard", docs_url=None, redoc_url=None,
+              openapi_url=None)
 
 COMP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -493,10 +497,19 @@ def catalog_rows(refresh=False) -> list:
 def get_catalog(platform: Optional[str] = None, kind: Optional[str] = None,
                 search: str = "", refresh: bool = False):
 # kind=services → category 'service'; kind=misconfigs → everything else.
-    from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
+    # F-53: catalog_rows() runs FIRST (it 503s with an actionable message when the catalog
+    # source is unreachable) and the engine-constants import is guarded — it used to be the
+    # first statement, so a missing engine checkout escaped as an unhandled 500 here while
+    # the entry route below answered 503 for the same condition.
+    rows = catalog_rows(refresh)
+    try:
+        from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
+    except ImportError as e:
+        raise HTTPException(503, f"catalog unavailable: the engine checkout is missing or "
+                                 f"broken ({e}).") from None
     needle = search.lower().strip()
     out = []
-    for row in catalog_rows(refresh):
+    for row in rows:
         if platform and row["platform"] not in (platform, "other"):
             continue
         if kind == "services" and row["category"] != "service":
@@ -522,7 +535,13 @@ def get_catalog_entry(name: str):
     row = next((r for r in catalog_rows() if r["name"] == name), None)
     if row is None:
         raise HTTPException(404, f"{name!r} is not in the catalog")
-    from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
+    # F-53: same guard as get_catalog — both routes answer 503 (not 500) when the engine
+    # modules are unavailable, even if the catalog source itself still answers.
+    try:
+        from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
+    except ImportError as e:
+        raise HTTPException(503, f"catalog unavailable: the engine checkout is missing or "
+                                 f"broken ({e}).") from None
     return {**row,
             "required_vars": sorted(set(row.get("required_vars") or [])
                                     | set(REQUIRED_VARS.get(name, {}))),

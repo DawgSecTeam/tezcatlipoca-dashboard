@@ -56,12 +56,20 @@ _STATE_WORDS = {"failed": "failed", "succeeded": "succeeded", "cancelled": "was 
 # ── redaction ────────────────────────────────────────────────────────────────────────────
 # Best-effort: the goal is that the one line quoted back cannot carry a credential. Every
 # pattern keeps the key so the line still reads ("token=<redacted>"), and the quote is capped.
+# The value patterns match ANY length (a 7-character password is still a password — the old
+# {8,} minimum left short credentials quoted verbatim, finding 226); the key-name requirement
+# (token|password|secret|api key|private key in the key) is what keeps prose from matching.
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?")
 
 _REDACTIONS = (
-    (re.compile(r"(?i)(\bBearer\s+)[\w.~+/=-]{8,}"), r"\1<redacted>"),
+    (re.compile(r"(?i)(\bBearer\s+)[\w.~+/=-]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\b([\w-]*(?:token|password|passwd|secret|api[_-]?key|private[_-]?key)"
-                r"[\w-]*)(['\"]?\s*[=:]\s*)(['\"]?)([^\s'\"]{8,})\3"), r"\1\2\3<redacted>\3"),
+                r"[\w-]*)(['\"]?\s*[=:]\s*)(['\"]?)([^\s'\"]+)\3"), r"\1\2\3<redacted>\3"),
+    # Space-separated CLI form: `--api-token secret` (the `=` form is caught above).
+    # Exact flag names only — a substring match would false-positive on `--token-count 5`.
+    # Mirrors events._CREDENTIAL_FLAGS. No \b before `--`: `-` is a non-word char.
+    (re.compile(r"(?i)(--(?:api-token|password|token|secret|api-key|passwd)\s+)([^\s]+)"),
+     r"\1<redacted>"),
     (re.compile(r"(?i)\b(PVEAPIToken=)[^\s,;]+"), r"\1<redacted>"),
     (re.compile(r"(https?://)[^\s/@:]+:[^\s/@]+@"), r"\1<redacted>@"),
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),

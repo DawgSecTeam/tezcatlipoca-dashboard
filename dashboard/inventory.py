@@ -302,14 +302,18 @@ def _yaml(path):
         text = path.read_text()
     except OSError:
         return {}
+    data = None
     try:
-        return json.loads(text) or {}
+        data = json.loads(text)
     except ValueError:
-        pass
-    try:
-        return yaml.safe_load(text) or {}
-    except yaml.YAMLError:  # a hand-edited config must not 500 the run page
-        return {}
+        try:
+            data = yaml.safe_load(text)
+        except yaml.YAMLError:  # a hand-edited config must not 500 the run page
+            return {}
+    # A config that parses to a list or scalar is not a mapping: every caller reads named
+    # keys (`cfg.get("deploy")`), so a truthy non-dict used to crash with AttributeError.
+    # Degrade to {} instead (finding 219).
+    return data if isinstance(data, dict) else {}
 
 
 def _teardown(document):
@@ -319,6 +323,12 @@ def _teardown(document):
     teardown/engine.py journals a step only once it actually completed, and never forgets
     one, so `done` is the live record of what this range's destroy has processed.
     """
+    if not isinstance(document, dict):
+        document = {}
     section = document.get("teardown") if isinstance(document.get("teardown"), dict) else {}
-    done = section.get("done") or {}
+    done = section.get("done")
+    if not isinstance(done, (list, dict, set, tuple)):
+        # `done` is a step list or a step->detail map; a scalar from a hand-edited document
+        # is not iterable, and list(5) / "red01" in 5 raised TypeError (finding 220).
+        done = {}
     return {"run_id": section.get("run_id"), "done": list(done), "red01_done": "red01" in done}

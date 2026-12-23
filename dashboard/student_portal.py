@@ -116,9 +116,17 @@ def register(private, store):
         return result
 
     def published_view(row, available):
-        return {"available": available, "published": bool(row),
-                "url": (f"https://{config.student_portal_host()}/event/{row['id']}/"
-                        if row and config.student_portal_host() else f"/event/{row['id']}/" if row else "")}
+        # F-67: `published` used to come from the row alone, so a range whose portal went
+        # down (row still present, origin gone) kept reporting published=true with a URL
+        # no student could reach. Publication is contingent on availability now, and the
+        # URL is only reported while the portal is actually publishable.
+        published = bool(row) and bool(available)
+        host = config.student_portal_host()
+        url = ""
+        if published:
+            url = (f"https://{host}/event/{row['id']}/" if host
+                   else f"/event/{row['id']}/")
+        return {"available": available, "published": published, "url": url}
 
     def close_all():
         for tunnel in tunnels.values():
@@ -151,7 +159,10 @@ def register(private, store):
                 return get_publication(range_id)
 
             view = get_publication(range_id)
-            if view["published"]:
+            # F-67: the early return requires availability too — a publication row can
+            # outlive its portal (the range went down after publishing), and re-asserting
+            # published must 409 below instead of re-reporting a dead portal as live.
+            if view["published"] and view["available"]:
                 return view
             if not view["available"]:
                 raise HTTPException(409, "this range has no publishable student portal")
@@ -203,9 +214,13 @@ def register(private, store):
         return headers
 
     def same_origin(request):
+        # F-205: a MISSING Origin used to count as same-origin, so a state-changing POST
+        # with no Origin header (and no CSRF token) was accepted. Browsers always send
+        # Origin on cross-site POSTs and WebSocket handshakes; absence now means refuse.
+        # (GETs never reach this check — only the POST proxy and the WS console call it.)
         origin = request.headers.get("origin")
         if not origin:
-            return True
+            return False
         parsed = urlsplit(origin)
         return parsed.scheme == "https" and parsed.netloc.lower() == request.headers.get("host", "").lower()
 

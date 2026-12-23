@@ -1,6 +1,7 @@
 """Root FastAPI app: comp CRUD, the run queue API (+SSE), MCP at /mcp, web frontend."""
 
 import asyncio
+import json
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from mcp.server.streamable_http import TransportSecuritySettings
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from dashboard import auth, comps_api, config, diagnose, estate, evidence, nodes
 from dashboard.competition import status_for_range
@@ -129,7 +130,12 @@ def create_app():
             _app.state.close_student_tunnels()
             logger.info("dashboard stopping")
 
-    app = FastAPI(title="tezcatlipoca-dashboard", lifespan=lifespan)
+    # F-61: the default /docs, /redoc and /openapi.json routes served the full private API
+    # schema anonymously (BearerAuth only guards /api and /mcp). Disabled here and in
+    # comps_api (whose routes — docs included — are extended into this router below); the
+    # SPA fallback also 404s these paths so a probe sees a clean 404, not a soft-200 index.
+    app = FastAPI(title="tezcatlipoca-dashboard", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(auth.BearerAuth)
     register_student_portal(app, store)
     app.router.routes.extend(comps_api.app.router.routes)
@@ -318,7 +324,12 @@ def create_app():
         run = _run_or_404(run_id)
         path = Path(run["log_path"])
         data = path.read_bytes() if path.exists() else b""
-        return {"offset": len(data), "text": data[since:].decode(errors="replace"),
+        # F-217: the raw log can echo credentials (driver env, tokens, URLs with logins);
+        # the MCP tool redacts line-by-line and this REST route must too. `offset` stays
+        # the RAW byte count so incremental polling (`since`) keeps working.
+        text = "\n".join(diagnose.redact(line)
+                         for line in data[since:].decode(errors="replace").splitlines())
+        return {"offset": len(data), "text": text,
                 "running": run["state"] in ("queued", "running", "pausing", "paused"),
                 "returncode": run["returncode"]}
 
@@ -373,16 +384,34 @@ def create_app():
     class OpsBody(BaseModel):
         requests: list[dict] = []
 
+    # F-60: an unauthenticated caller's body used to be fully decoded and validated by
+    # FastAPI before the token check ran (a 2 MiB push cost a full parse before the 401).
+    # The token is now checked first and the body is read only after it passes, capped.
+    OPS_BODY_MAX = 64 * 1024
+
     @app.post("/api/ops/requests")
-    def ops_requests(request: Request, body: OpsBody):
+    async def ops_requests(request: Request):
         # The global bearer middleware deliberately skips /api/ops: a deployed portal
         # presents its own per-range token instead (the dashboard minted it at submit).
-        token = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        # F-209: the Bearer scheme is required here too — a bare token is not a credential.
+        scheme, _, credential = (request.headers.get("authorization") or "").partition(" ")
+        token = credential.strip() if scheme.lower() == "bearer" else ""
         rng = store.range_for_token(token)
         if rng is None:
             raise HTTPException(401, "unknown ops token")
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > OPS_BODY_MAX:
+                raise HTTPException(413, "ops request body too large")
+            body.extend(chunk)
+        try:
+            ops = OpsBody.model_validate(json.loads(bytes(body)))
+        except (ValueError, ValidationError):
+            # ValueError covers JSONDecodeError (pydantic's ValidationError subclasses it);
+            # 422 matches what FastAPI returned when it parsed the body itself.
+            raise HTTPException(422, "invalid ops request body") from None
         statuses = store.upsert_requests(rng["range_key"], rng["comp_id"],
-                                         body.requests or [])
+                                         ops.requests or [])
         return {"statuses": statuses}
 
     @app.get("/api/requests")
@@ -451,6 +480,10 @@ def create_app():
         @app.get("/{path:path}")
         def spa(path: str):
             if path.startswith("api/") or path.startswith("mcp"):
+                raise HTTPException(404)
+            # F-61: with the docs routes disabled these paths would otherwise fall through
+            # to the SPA index (a soft 200); answer 404 so the schema's absence is explicit.
+            if path in ("docs", "redoc", "openapi.json") or path.startswith("docs/"):
                 raise HTTPException(404)
             f = dist / path
             if path and f.is_file() and dist in f.resolve().parents:

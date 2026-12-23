@@ -83,7 +83,7 @@ def build_mcp(manager):
         """Queue a run: action is deploy|plan|verify|destroy|scrim|redeploy, or one of the
         competition-lifecycle kinds start|freeze|resume|end|delete_team (which act on the
         range's workspace). engine_ref pins the tezcatlipoca revision (branch/SHA/tag);
-        empty means the service's own pin (main unless TEZ_ENGINE_REF overrides).
+        empty means the service's own pin (config.DEFAULT_ENGINE_REF unless TEZ_ENGINE_REF overrides).
         `nodes` names the catalog nodes this run may deploy to (the engine gets them as its
         node list, not the .env); `engine_node`/`team_node` then pin within that list.
         `team_identifiers` ("130,131") and `engine_mgmt_ip` give THIS run its own team vmid
@@ -215,7 +215,12 @@ def build_mcp(manager):
         if not run:
             raise ToolError(f"no such run: {run_id}")
         data = Path(run["log_path"]).read_bytes() if Path(run["log_path"]).exists() else b""
-        return {"offset": len(data), "text": data[since:].decode(errors="replace")}
+        # F-217: the log can quote command lines or URLs carrying credentials (the driver
+        # banner printed them before TEZ_REDACT_CONSOLE). Redact line-by-line before
+        # returning — the MCP client must never receive a raw secret from the log file.
+        text = data[since:].decode(errors="replace")
+        redacted = "\n".join(diagnose.redact(line) for line in text.splitlines())
+        return {"offset": len(data), "text": redacted}
 
     @mcp.tool()
     def get_run_events(run_id: str, since: int = 0) -> dict:

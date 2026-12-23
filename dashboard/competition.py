@@ -7,14 +7,14 @@ status is polled as `scoring` (never `admin`: Quotient allows ONE session per ac
 the operator's browser session must survive a panel refresh).
 """
 
+import os
+import warnings
 from pathlib import Path
 
 import requests
 import urllib3
 
 from dashboard import estate
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _TIMEOUT = 5
 
@@ -62,6 +62,36 @@ def _engine_ip(ws):
     return estate.load_flat(ws).get("engine_mgmt_ip") or None
 
 
+def _engine_base_url(ip):
+    """The base URL the engine poll uses — https unless cleartext is explicitly opted in.
+
+    The login POST carries the scoring password and the session cookie authorizes every
+    later request, so a cleartext poll sends both across the management network in the
+    clear (finding 225). The default is https. Cleartext http requires the explicit
+    TEZ_ENGINE_ALLOW_HTTP=1 opt-in (a lab engine with no TLS termination): TEZ_ENGINE_SCHEME
+    may name the scheme, but an http scheme WITHOUT the opt-in is refused and upgraded
+    back to https — the password must never go out in the clear by default.
+    """
+    scheme = (os.environ.get("TEZ_ENGINE_SCHEME") or "").strip().lower()
+    if scheme not in ("http", "https"):
+        scheme = "http" if os.environ.get("TEZ_ENGINE_ALLOW_HTTP") == "1" else "https"
+    if scheme == "http" and os.environ.get("TEZ_ENGINE_ALLOW_HTTP") != "1":
+        scheme = "https"
+    return f"{scheme}://{ip}"
+
+
+def _verify_engine_tls():
+    """Whether the engine poll verifies the TLS certificate (default: yes).
+
+    requests verifies by default; TEZ_ENGINE_TLS_VERIFY=0 is the explicit opt-out for a
+    lab engine with a self-signed certificate — encrypted but unauthenticated, still
+    strictly better than the cleartext http opt-in. The old module-level
+    urllib3.disable_warnings muted that warning for the WHOLE process; the suppression
+    is now scoped to the one poll that deliberately disabled verification.
+    """
+    return os.environ.get("TEZ_ENGINE_TLS_VERIFY", "1") != "0"
+
+
 def _login(session, base_url, password):
     r = session.post(f"{base_url}/api/login",
                      json={"username": "scoring", "password": password}, timeout=_TIMEOUT)
@@ -74,15 +104,22 @@ def engine_status(ws, state):
     ip = _engine_ip(ws)
     if not ip:
         return None
-    base_url = f"http://{ip}"
+    base_url = _engine_base_url(ip)
     try:
         # /api/engine is admin-only, and the login's cookie is what carries that role;
         # a second bare request is anonymous and always 401.
         session = requests.Session()
-        _login(session, base_url, state.get("scoring_password") or "")
-        r = session.get(f"{base_url}/api/engine", timeout=_TIMEOUT)
-        r.raise_for_status()
-        data = r.json()
+        verify = _verify_engine_tls()
+        if not verify:
+            session.verify = False
+        with warnings.catch_warnings():
+            if not verify:
+                # Scoped to this poll only: the price of the explicit verify opt-out.
+                warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
+            _login(session, base_url, state.get("scoring_password") or "")
+            r = session.get(f"{base_url}/api/engine", timeout=_TIMEOUT)
+            r.raise_for_status()
+            data = r.json()
         # A 200 that is not the engine payload (a proxy page, a list, an older schema) is not
         # an observation: treating it as one offered Start on `{"status": "ok"}` and crashed
         # the panel on a JSON list.

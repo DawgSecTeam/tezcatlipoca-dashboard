@@ -53,7 +53,26 @@ def load():
         return {"balancing": {}, "nodes": []}
     except ValueError as e:
         raise ValueError(f"node catalog is malformed: {e}") from e
-    return {"balancing": data.get("balancing") or {}, "nodes": data.get("nodes") or []}
+    # Shape-check what parsed: a hand-edited catalog that is a top-level list/scalar, or
+    # whose "nodes" is not a list of objects, must fail with a controlled ValueError here
+    # rather than an AttributeError from data.get / n.get downstream (finding 218).
+    if not isinstance(data, dict):
+        raise ValueError("node catalog is malformed: the top level must be a JSON object, "
+                         f"got {type(data).__name__}")
+    balancing = data.get("balancing")
+    if balancing is not None and not isinstance(balancing, dict):
+        raise ValueError("node catalog is malformed: 'balancing' must be an object, "
+                         f"got {type(balancing).__name__}")
+    rows = data.get("nodes")
+    if rows is not None:
+        if not isinstance(rows, list):
+            raise ValueError("node catalog is malformed: 'nodes' must be a list, "
+                             f"got {type(rows).__name__}")
+        for entry in rows:
+            if not isinstance(entry, dict):
+                raise ValueError("node catalog is malformed: every node must be an object, "
+                                 f"got {type(entry).__name__}")
+    return {"balancing": balancing or {}, "nodes": rows or []}
 
 
 def _endpoint_origin(endpoint):

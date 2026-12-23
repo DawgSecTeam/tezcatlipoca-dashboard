@@ -49,6 +49,24 @@ class RetentionRefused(RunRefused):
     """The run may not be archived: not retired, already archived, missing, or still active."""
 
 
+def _store_db_path(store, data):
+    """The sqlite file behind `store`, read from the connection itself (PRAGMA database_list).
+
+    Not derived from the `data_dir` argument: a caller whose data_dir points at a
+    different directory would make _rewrite_paths open a fresh EMPTY database there
+    (sqlite creates the file on connect) and fail on the missing `runs` table — after
+    the move already happened. Falls back to the conventional name for store-like
+    objects without a real connection.
+    """
+    try:
+        for row in store._db.execute("PRAGMA database_list"):
+            if row[1] == "main" and row[2]:
+                return row[2]
+    except (AttributeError, sqlite3.Error):
+        pass
+    return str(Path(data) / "dashboard.sqlite3")
+
+
 def archive_run(store, run_id, data_dir=None, day=None):
     """Move `run_id`'s run dir to `<data>/retired-runs/<date>/<name>`, after the retire check.
 
@@ -92,6 +110,12 @@ def archive_run(store, run_id, data_dir=None, day=None):
                          else evidence)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dest))
+    # The move invalidates every stored path that pointed into the run dir. Without this
+    # rewrite get_run keeps answering the OLD run_dir/log_path/params, so /api/runs/{id}/log,
+    # artifacts and diagnosis all resolve to a directory that no longer exists — the bulk
+    # relocate path has always rewritten (below); the per-run archive never did (finding 223).
+    # The single-entry map keys on the run dir NAME, which is the run id and unique.
+    _rewrite_paths(_store_db_path(store, data), {src.name: str(dest)}, [])
     return {
         "run_id": run_id,
         "range": rng["key"],

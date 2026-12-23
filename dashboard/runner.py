@@ -22,8 +22,34 @@ from pathlib import Path
 
 from dashboard import config, estate, evidence, nodes, ranges, workspaces
 from dashboard.comps_api import COMP_ID_RE
+from dashboard.events import _redact_cmd
+from dashboard.store import RunIdCollision
 
 log = logging.getLogger(__name__)
+
+# A run pins a tezcatlipoca branch, tag or SHA. Restrictive on purpose: the ref reaches git
+# through `worktree add` as a positional arg, so a leading `-` would parse as a git option
+# (F-206: the MCP submit_run path reached submit() with no validation at all). Same pattern
+# as app.py's _ENGINE_REF_RE — defined here rather than imported to avoid a circular import
+# (app.py imports runner.py).
+_ENGINE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
+
+
+def _checked_engine_ref(ref):
+    """Refuse anything that is not branch/tag/SHA-shaped; empty means the service default.
+
+    Validated at the TOP of RunManager.submit() so ALL callers — REST, MCP, internal
+    auto-reclaim — are protected, not just the REST path that pre-validates in app.py.
+    """
+    ref = (ref or "").strip()
+    if not ref:
+        return ""
+    if (not _ENGINE_REF_RE.match(ref) or ".." in ref or "//" in ref
+            or ref.endswith(("/", ".")) or ref.endswith(".lock") or "@{" in ref):
+        raise RunRefused(
+            f"invalid engine_ref {ref!r}: must be a branch, tag or SHA — letters, digits, "
+            f"'.', '_', '/' and '-', not starting with '-' or '.', no '..', '//', '@{{'")
+    return ref
 
 # Flags that decide WHICH workspace/host/identity a driver acts on. `extra_args` is appended
 # AFTER the driver's own flags and argparse keeps the LAST value, so a caller embedding one of
@@ -494,7 +520,27 @@ class RunManager:
 
     # ---- lifecycle ----
 
+    def _new_run_dir(self):
+        """A fresh run id and its prepared directory (F-224: 64 bits of UUID4, not 32).
+
+        The caller retries with a new id when the store signals a primary-key collision
+        (RunIdCollision), so the id generation lives here rather than inline in submit().
+        """
+        run_id = "run-" + uuid.uuid4().hex[:16]
+        run_dir = self.runs_dir / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        # The run log holds the driver's deploy banner; the dir holds the whole run's debris.
+        os.chmod(run_dir, 0o700)
+        (run_dir / "run.log").touch(exist_ok=True)
+        os.chmod(run_dir / "run.log", 0o600)
+        return run_id, run_dir
+
     def submit(self, comp_id, action, engine_ref=None, params=None):
+        # F-206: validate engine_ref HERE, at the top, so every caller — REST, MCP
+        # submit_run, internal auto-reclaim — is protected. The REST path pre-validates in
+        # app.py, but the MCP tool called submit() directly with no validation, and a ref
+        # like `--upload-pack=evil` reached `git worktree add` as a positional arg.
+        engine_ref = _checked_engine_ref(engine_ref)
         # A competition name is joined onto the competitions checkout and onto run paths: a
         # separator or `..` reaches OUTSIDE the checkout at submit (seed, COMPFILE read) while
         # the run record still names the submitted competition (F-069).
@@ -554,13 +600,12 @@ class RunManager:
                 f"{', '.join(missing)} — the engine drivers run under it, so a run would die "
                 "inside the deploy. Install the service's requirements in its venv "
                 "(.venv/bin/pip install -r requirements.txt) and submit again.")
-        run_id = "run-" + uuid.uuid4().hex[:8]
-        run_dir = self.runs_dir / run_id
-        run_dir.mkdir(parents=True, exist_ok=True)
-        # The run log holds the driver's deploy banner; the dir holds the whole run's debris.
-        os.chmod(run_dir, 0o700)
-        (run_dir / "run.log").touch(exist_ok=True)
-        os.chmod(run_dir / "run.log", 0o600)
+        # F-224: 32 bits of UUID4 collided at ~78k runs (birthday paradox), and the
+        # mkdir(exist_ok=True) silently reused the existing dir while the store's plain
+        # INSERT raised an unhandled IntegrityError. 64 bits puts the collision probability
+        # beyond any realistic run count; the store still signals a collision (RunIdCollision)
+        # and the create loop below retries with a fresh id.
+        run_id, run_dir = self._new_run_dir()
         # A scrim normally DEPLOYS its own range, so it seeds its own workspace — but
         # --skip-deploy/--resume-event run against the range an earlier deploy built, whose
         # secrets (teams.json) and ownership live in THAT workspace: seeding a fresh one made
@@ -622,6 +667,18 @@ class RunManager:
                     raise RunRefused(
                         f"{live_scrim['id']} is running a scrim on this range — a "
                         f"{action} would rewrite the range the scrim is measuring")
+                if action in ("redeploy", "verify", "delete_team"):
+                    # F-207: the scrim-only check above let two verifies (or a verify and a
+                    # redeploy) BOTH queue on one workspace — each rewrites the range the
+                    # other is reading/writing. Refuse when a fellow range-writer is in
+                    # flight, not just a scrim. The check is repeated under _submit_lock
+                    # just before the row is created (see below) to close the TOCTOU window.
+                    live_writer = self._live_run_for(
+                        target, ("redeploy", "verify", "delete_team"))
+                    if live_writer is not None:
+                        raise RunRefused(
+                            f"{live_writer['id']} is running a {live_writer['action']} on "
+                            f"this range — a second {action} would rewrite the range under it")
             # The UI hides lifecycle controls on a failed/incomplete range (`torn`), but the
             # API and MCP reach the same workspace. The engine may answer from a leftover VM;
             # the range has no infrastructure the lifecycle can drive.
@@ -684,19 +741,43 @@ class RunManager:
             # comp_dir (the API, MCP, the run page) used to pass None and cancel nothing.
             if action == "destroy":
                 self._cancel_live_runs_for_comp_dir(target)
-        if action in LIFECYCLE_ACTIONS:
-            with self._submit_lock:
+        # F-207/F-224: the check-then-act window. Every live-run guard above reads the
+        # store BEFORE this lock is held, so two simultaneous submits could both read "no
+        # live run" and both create a row. The lock now covers ALL actions (not just
+        # lifecycle), serializing the FINAL guard with the insert so exactly one submit
+        # wins. It is a plain threading.Lock held only across a store read + insert — no
+        # code path calls submit() while holding it, so it cannot deadlock. The create is
+        # wrapped in a retry loop for the (now rare) run-id collision (F-224).
+        with self._submit_lock:
+            if action in LIFECYCLE_ACTIONS:
                 live_lifecycle = self._live_run_for(params.get("_destroy_comp_dir"),
                                                     LIFECYCLE_ACTIONS)
                 if live_lifecycle is not None:
                     raise RunRefused(
                         f"{live_lifecycle['id']} is already running the competition "
                         f"{live_lifecycle['action']} — wait for it to finish")
-                record = self.store.create_run(run_id, comp_id, action, engine_ref, params,
-                                               run_dir, run_dir / "run.log")
-        else:
-            record = self.store.create_run(run_id, comp_id, action, engine_ref, params,
-                                           run_dir, run_dir / "run.log")
+            elif action in ("redeploy", "verify", "delete_team"):
+                # Re-check the range-writer guard under the lock: the same check above ran
+                # before the lock was held, and two verifies submitted together both passed
+                # it (F-207).
+                live_writer = self._live_run_for(params.get("_destroy_comp_dir"),
+                                                 ("redeploy", "verify", "delete_team"))
+                if live_writer is not None:
+                    raise RunRefused(
+                        f"{live_writer['id']} is running a {live_writer['action']} on this "
+                        f"range — a second {action} would rewrite the range under it")
+            for _attempt in range(5):
+                try:
+                    record = self.store.create_run(run_id, comp_id, action, engine_ref,
+                                                   params, run_dir, run_dir / "run.log")
+                    break
+                except RunIdCollision:
+                    # F-224: the id collided with an existing row. Drop the dir we just
+                    # prepared and retry with a fresh id.
+                    shutil.rmtree(run_dir, ignore_errors=True)
+                    run_id, run_dir = self._new_run_dir()
+            else:
+                raise RunRefused("could not allocate a unique run id after 5 attempts")
         if action == "deploy":
             # A deployed portal needs a channel back to THIS dashboard (the reset-request
             # sync): a per-range token minted once per range, keyed on the workspace the
@@ -1066,6 +1147,13 @@ class RunManager:
         self.bus.publish(run_id, event)
         return event
 
+    # Minimum length for an estate-secret value to be worth scrubbing from a run log.
+    # Lowered from 8 (audit finding 226): short generated passwords were invisible to the
+    # scrub. Four is the considered floor — values are matched as WHOLE strings, so a
+    # 1-3 char minimum would mangle unrelated text (replacing "abc" hits every "abc" in
+    # the log), while 4+ char generated secrets are specific enough to match safely.
+    _SECRET_MIN_LEN = 4
+
     @staticmethod
     def _secret_values(ws):
         """Every secret the estate document holds, long enough to be worth matching."""
@@ -1078,15 +1166,15 @@ class RunManager:
             if key != "teams" and not any(word in key for word in
                                           ("password", "token", "secret", "cred")):
                 continue
-            if isinstance(value, str) and len(value) >= 8:
+            if isinstance(value, str) and len(value) >= RunManager._SECRET_MIN_LEN:
                 values.add(value)
             elif isinstance(value, dict):
                 for item in value.values():
-                    if isinstance(item, str) and len(item) >= 8:
+                    if isinstance(item, str) and len(item) >= RunManager._SECRET_MIN_LEN:
                         values.add(item)
                     elif isinstance(item, dict):
                         values.update(v for v in item.values()
-                                      if isinstance(v, str) and len(v) >= 8)
+                                      if isinstance(v, str) and len(v) >= RunManager._SECRET_MIN_LEN)
         return values
 
     def _scrub_run_log(self, run):
@@ -1103,7 +1191,7 @@ class RunManager:
         if not path or not ws or not ws.is_dir():
             return
         try:
-            secrets = {v for v in self._secret_values(ws) if len(v) >= 8}
+            secrets = {v for v in self._secret_values(ws) if len(v) >= self._SECRET_MIN_LEN}
             if not secrets:
                 return
             text = Path(path).read_text(errors="replace")
@@ -1177,15 +1265,20 @@ class RunManager:
             log_fh = open(record["log_path"], "w")
             os.chmod(record["log_path"], 0o600)
             log_fh.write(f"$ engine {engine_used['ref']} @ {engine_used['commit'][:12]}\n")
-            log_fh.write("$ " + " ".join(cmd) + "\n")
+            # F-208: the command can carry caller-supplied credentials (`extra_args` is
+            # appended verbatim by build_command). Redact the echoed/logged copy only —
+            # the driver still receives the real cmd via Popen below.
+            log_fh.write("$ " + " ".join(_redact_cmd(cmd)) + "\n")
             log_fh.flush()
             # Keep a request made while the run was still provisioning: writing "running" over
             # it would make the operator's click look lost.
             state = "pausing" if (run_dir / "pause").exists() else "running"
             self.store.update_run(run_id, state=state, started_at=time.time())
             # The cut is announced here: carry the resolved commit so a subscriber need not
-            # trust `engine_ref` alone for what this run executes.
-            self._emit(run_id, "lifecycle", data={"state": state, "cmd": cmd,
+            # trust `engine_ref` alone for what this run executes. F-208: `cmd` is redacted
+            # before it reaches the event store, the SSE stream and the MCP cursor — a
+            # credential in extra_args must not be echoed to every subscriber.
+            self._emit(run_id, "lifecycle", data={"state": state, "cmd": _redact_cmd(cmd),
                                                   "engine_ref": engine_ref,
                                                   "engine_head": engine_used["commit"]})
             log.info("started %s %s/%s at %s", run_id, record["comp_id"],

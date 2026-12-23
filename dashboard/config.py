@@ -92,13 +92,26 @@ def engine_config_file():
     return Path(raw) if raw else None
 
 
+# The ref a run falls back to when neither the submit nor TEZ_ENGINE_REF names one.
+# NOT `main`: a branch moves under a running service, so two runs submitted with no
+# config change could execute different engine code (finding 213 — a supply-chain input
+# that changed silently). The estate release tag is the newest ref whose state shape
+# (estate-state.json) this dashboard reads, and the same pin .env.example documents.
+# HARDENING FOLLOW-UP: replace with the release's full 40-hex SHA once the project
+# records one — a tag can still be re-pointed, a SHA cannot.
+DEFAULT_ENGINE_REF = "estate-v0.3.0"
+
+
 def default_engine_ref():
     """The tezcatlipoca revision a run pins when the submit names no ref.
 
-    `main` is the integration branch: the v0.3.0 estate release is fully contained in it
-    (terraform is gone, a range's state is `estate-state.json`) and the fixes landed since
-    are not. Pin a SHA for an event, or another branch, with TEZ_ENGINE_REF."""
-    return os.environ.get("TEZ_ENGINE_REF") or "main"
+    The fallback is the pinned estate release tag (DEFAULT_ENGINE_REF), never the mutable
+    `main` branch: a run submitted without an explicit ref must not silently track a
+    branch that can move between runs without any config change. The fallback returns a
+    ref rather than raising so the service still starts and logs its pin when
+    TEZ_ENGINE_REF is unset (app.py's lifespan reads it unconditionally); operators pin a
+    SHA — the right pin for an event — with TEZ_ENGINE_REF."""
+    return os.environ.get("TEZ_ENGINE_REF") or DEFAULT_ENGINE_REF
 
 
 def tokens():

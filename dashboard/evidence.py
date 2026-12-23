@@ -58,7 +58,14 @@ def _read(path):
         test = json.loads((path / "test.json").read_text())
     except (OSError, ValueError):
         return None
-    verdict = test.get("verdict") or {}
+    # Shape-check what parsed: a test.json that is a top-level list/scalar, or whose
+    # "verdict"/"created_by" is not an object, used to crash with AttributeError on
+    # .get — the except above never caught it (finding 221). Degrade to None.
+    if not isinstance(test, dict):
+        return None
+    verdict = test.get("verdict")
+    if not isinstance(verdict, dict):
+        verdict = {}
     gates = {"pass": verdict.get("gates_passed"), "fail": verdict.get("gates_failed"),
              "na": verdict.get("gates_na")}
     created = _created(test)
@@ -67,7 +74,8 @@ def _read(path):
             created = path.stat().st_mtime
         except OSError:
             created = None
-    worktree = ((test.get("created_by") or {}).get("worktree") or "")
+    created_by = test.get("created_by")
+    worktree = (created_by.get("worktree") if isinstance(created_by, dict) else None) or ""
     launched_by = None
     parts = Path(worktree).parts
     if "runs" in parts and len(parts) > parts.index("runs") + 1:

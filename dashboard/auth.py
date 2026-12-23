@@ -31,7 +31,12 @@ class BearerAuth(BaseHTTPMiddleware):
             log.error("refusing %s %s: no dashboard tokens configured", request.method, path)
             return JSONResponse({"detail": "dashboard auth is not configured"},
                                 status_code=401)
-        supplied = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        # F-209: RFC 7235 requires the auth scheme. removeprefix accepted a BARE token
+        # (no "Bearer " prefix is a no-op), so a leaked token worked without the scheme.
+        # Parse scheme + credential and accept only Bearer; anything else (bare token,
+        # "Basic ...", a scheme with no credential) stays "" and fails the compare below.
+        scheme, _, credential = (request.headers.get("authorization") or "").partition(" ")
+        supplied = credential.strip() if scheme.lower() == "bearer" else ""
         for token, name in tokens.items():
             if supplied and secrets.compare_digest(supplied, token):
                 request.state.client_name = name

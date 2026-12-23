@@ -63,6 +63,14 @@ CREATE TABLE IF NOT EXISTS range_retires (
 """
 
 
+class RunIdCollision(Exception):
+    """The run id already exists in the runs table (a UUID prefix collision, F-224).
+
+    Raised by `create_run` so the caller (runner.submit) can regenerate the id and retry,
+    instead of the IntegrityError surfacing as an unhandled 500.
+    """
+
+
 class Store:
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -96,12 +104,18 @@ class Store:
         # later append (or log open) then created a file named `None` in the service's cwd.
         logged = str(log_path) if log_path is not None else None
         with self._lock:
-            self._db.execute(
-                "INSERT INTO runs (id, comp_id, action, engine_ref, params, state, run_dir, "
-                "log_path, created_at) VALUES (?,?,?,?,?, 'queued', ?,?,?)",
-                (run_id, comp_id, action, engine_ref, json.dumps(params), str(run_dir),
-                 logged, created))
-            self._db.commit()
+            try:
+                self._db.execute(
+                    "INSERT INTO runs (id, comp_id, action, engine_ref, params, state, run_dir, "
+                    "log_path, created_at) VALUES (?,?,?,?,?, 'queued', ?,?,?)",
+                    (run_id, comp_id, action, engine_ref, json.dumps(params), str(run_dir),
+                     logged, created))
+                self._db.commit()
+            except sqlite3.IntegrityError as exc:
+                self._db.rollback()
+                # F-224: a primary-key collision on the run id. The caller regenerates the
+                # id and retries; surfacing the raw IntegrityError was an unhandled 500.
+                raise RunIdCollision(f"run id {run_id!r} already exists") from exc
         # The inserted record, not a re-read: a transient read failure here handed the
         # caller None, which then died unpacking in the worker and left the queued row
         # behind forever with no process (2026-10-15 run-31072cb0).
