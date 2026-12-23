@@ -93,15 +93,15 @@ def default_engine_ref():
 
 def tokens():
     out = {}
-    for pair in (os.environ.get("TEZ_DASHBOARD_TOKENS") or "").split(","):
+    for idx, pair in enumerate((os.environ.get("TEZ_DASHBOARD_TOKENS") or "").split(",")):
         if not pair.strip():
             continue
         name, sep, token = pair.partition("=")
         name, token = name.strip(), token.strip()
         if not sep or not name or not token:
             raise ValueError(
-                f"TEZ_DASHBOARD_TOKENS has a malformed entry {pair.strip()!r}: "
-                f"expected comma-separated client-name=token pairs")
+                f"TEZ_DASHBOARD_TOKENS entry #{idx} is malformed: "
+                f"expected client-name=token")
         out[token] = name
     return out
 
