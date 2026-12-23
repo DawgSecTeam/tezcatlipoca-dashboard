@@ -1,4 +1,3 @@
-// Shared, recorded workspace machines. These records are not a hypervisor power check.
 import { Card } from './ui'
 
 export default function MachineInventory({ machines, platform = 'proxmox' }) {
@@ -12,8 +11,6 @@ export default function MachineInventory({ machines, platform = 'proxmox' }) {
     ...(machines?.goldens || []).map((golden) => ({ ...golden, role: 'Golden image', ips: [] })),
   ].filter(Boolean)
   if (!rows.length) return null
-  // A gcp record's vmid is the engine's synthetic unit id, not a compute API identity, and
-  // its node is the zone. Say so instead of labelling both with Proxmox nouns.
   const unitLabel = platform === 'gcp' ? 'Unit' : 'VMID'
   const locationLabel = platform === 'gcp' ? 'Zone' : 'Node'
   const showUnit = rows.some((row) => row.vmid != null)

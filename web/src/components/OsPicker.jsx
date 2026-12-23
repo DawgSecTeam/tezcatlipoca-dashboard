@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { Modal, SearchInput, ErrorBanner } from './ui'
 
-// The "operating system" pill opens this: a searchable list of Proxmox templates.
 export default function OsPicker({ open, onClose, value, onPick }) {
   const [templates, setTemplates] = useState(null)
   const [q, setQ] = useState('')

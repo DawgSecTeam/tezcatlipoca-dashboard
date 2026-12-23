@@ -37,14 +37,11 @@ REQUIRED = {"proxmox": ("name", "endpoint", "node", "datastore"),
             "gcp": ("name", "project", "zone")}
 _TOKEN_ENV = re.compile(r"[^A-Za-z0-9]+")
 
-
 def catalog_path():
     return config.data_dir() / "nodes.json"
 
-
 def token_env_for(name):
     return "TEZ_NODE_TOKEN_" + _TOKEN_ENV.sub("_", name).upper()
-
 
 def load():
     try:
@@ -53,9 +50,6 @@ def load():
         return {"balancing": {}, "nodes": []}
     except ValueError as e:
         raise ValueError(f"node catalog is malformed: {e}") from e
-    # Shape-check what parsed: a hand-edited catalog that is a top-level list/scalar, or
-    # whose "nodes" is not a list of objects, must fail with a controlled ValueError here
-    # rather than an AttributeError from data.get / n.get downstream (finding 218).
     if not isinstance(data, dict):
         raise ValueError("node catalog is malformed: the top level must be a JSON object, "
                          f"got {type(data).__name__}")
@@ -74,7 +68,6 @@ def load():
                                  f"got {type(entry).__name__}")
     return {"balancing": balancing or {}, "nodes": rows or []}
 
-
 def _endpoint_origin(endpoint):
     """Scheme+authority of a Proxmox endpoint: what a token is scoped to."""
     try:
@@ -83,9 +76,7 @@ def _endpoint_origin(endpoint):
         return str(endpoint or "")
     return parts.scheme.lower(), parts.netloc.lower()
 
-
 def save(nodes, balancing, confirm_token_reuse=False):
-    # The UI round-trips a masked catalog: an entry with no token keeps the stored one.
     old = {n["name"]: {"token": n.get("token"), "credentials": n.get("credentials"),
                        "endpoint": n.get("endpoint")} for n in load()["nodes"]}
     clean, seen = [], set()
@@ -105,10 +96,6 @@ def save(nodes, balancing, confirm_token_reuse=False):
         secret_key = "credentials" if platform == GCP else "token"
         previous = old.get(node["name"]) or {}
         if not node.get(secret_key):
-            # The masked round-trip keeps the stored secret ONLY while the target is the same.
-            # Re-using it after an endpoint edit sent the estate token to whatever host the
-            # editor named (the token is injected into every run's env), so a changed target
-            # needs the secret supplied for that target, or an explicit reuse confirmation.
             changed = previous.get(secret_key) and \
                 _endpoint_origin(previous.get("endpoint")) != _endpoint_origin(node.get("endpoint"))
             if changed and not confirm_token_reuse:
@@ -131,7 +118,6 @@ def save(nodes, balancing, confirm_token_reuse=False):
     os.chmod(path, 0o600)
     return {"balancing": balancing or {}, "nodes": clean}
 
-
 def view(catalog):
     out = []
     for n in catalog["nodes"]:
@@ -142,13 +128,9 @@ def view(catalog):
         out.append(row)
     return {"balancing": catalog["balancing"], "nodes": out}
 
-
 def token_env(catalog):
-    # Every catalog token goes into every run's env, so a later verify/destroy resolves
-    # its placement's token_env without the list being re-sent.
     return {token_env_for(n["name"]): n["token"] for n in catalog["nodes"]
             if (n.get("platform") or PROXMOX) == PROXMOX and n.get("token")}
-
 
 def gcp_entry(catalog=None):
     """The catalog's gcp target (one per estate today; the name-select comes later)."""
@@ -158,17 +140,13 @@ def gcp_entry(catalog=None):
             return n
     return None
 
-
 def run_list(catalog, names):
-    # The selected subset, in the engine's nodes.json schema — token_env names only.
     by_name = {n["name"]: n for n in catalog["nodes"]}
     missing = [x for x in names if x not in by_name]
     if missing:
         raise ValueError(f"unknown node(s): {', '.join(missing)}")
     gcp = [x for x in names if (by_name[x].get("platform") or PROXMOX) == GCP]
     if gcp:
-        # the engine's nodes.json is the Proxmox placement schema: a gcp run gets no
-        # node list at all (one zone per range), so a mixed selection can't be honored.
         raise ValueError(f"gcp target(s) take no node list: {', '.join(gcp)}")
     no_token = [x for x in names if not by_name[x].get("token")]
     if no_token:
@@ -178,19 +156,14 @@ def run_list(catalog, names):
                        "platform": PROXMOX,
                        "token_env": token_env_for(x)} for x in names]}
 
-
-# ---- node health (F-072: a dead estate must be visible, not inferred from a stale catalog) ----
-
-HEALTH_TTL = 30          # seconds between the service's background probes
-_PROBE_TIMEOUT = 3       # seconds per endpoint; the health loop must not pile up
-_health = {}             # node name -> {ok, checked_at, last_ok, last_error}
+HEALTH_TTL = 30
+_PROBE_TIMEOUT = 3
+_health = {}
 _health_lock = threading.Lock()
-
 
 _PROBE_TLS = ssl.create_default_context()
 _PROBE_TLS.check_hostname = False
 _PROBE_TLS.verify_mode = ssl.CERT_NONE
-
 
 def _probe(node):
     """One reachability read of a Proxmox endpoint: is the API answering, or why not.
@@ -204,12 +177,11 @@ def _probe(node):
                                     context=_PROBE_TLS) as resp:
             resp.read(1)
         return True, ""
-    except urllib.error.HTTPError as e:  # a 401/403 still proves the listener is up
+    except urllib.error.HTTPError as e:
         e.close()
         return True, ""
-    except Exception as e:  # DNS, refused, timeout, ... — one availability fact
+    except Exception as e:
         return False, f"{type(e).__name__}: {e}"
-
 
 def health(catalog=None, refresh=False):
     """Last-ok/last-error per Proxmox node; probes now only when `refresh` is set.

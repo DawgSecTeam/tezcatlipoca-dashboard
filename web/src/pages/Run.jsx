@@ -1,6 +1,3 @@
-// One run's page, mounted under the competition shell (/c/:id/runs/:run): identity header,
-// a sourced "General" panel (phase display, facts, actions), this run's own timeline and
-// log, its teams and infrastructure, and the evidence it produced. /scrims/:id redirects here.
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
@@ -17,7 +14,6 @@ import Diagnosis from '../components/Diagnosis'
 
 const TABS = ['teams', 'infrastructure', 'evidence']
 
-// The pre-shell URL, kept alive because Live cards navigate to it.
 export function ScrimRedirect() {
   const { id } = useParams()
   const [run, setRun] = useState(null)
@@ -29,8 +25,6 @@ export function ScrimRedirect() {
   return <Navigate to={`/c/${run.comp_id}/runs/${id}`} replace />
 }
 
-// One labeled key-value group; the old panel mixed every source in one grid and a middle
-// "RANGE/COMP/RUN" column that read like a value.
 function FactGroup({ title, children }) {
   return (
     <div>
@@ -47,8 +41,6 @@ const KV = ({ k, v, title }) => (
   </>
 )
 
-// The run's server-side directory, offered as a copy button — it is a server path, not a
-// fact to read, and the old truncated display could not even be copied whole.
 function CopyPath({ path }) {
   const toast = useToast()
   if (!path) return null
@@ -66,8 +58,6 @@ function CopyPath({ path }) {
   )
 }
 
-// Lifecycle + stage events as a rail — the raw event dump read as a sequence, each entry
-// stamped with its offset from the run's start.
 export function Timeline({ events = [], start }) {
   if (!events.length) return <p className="text-xs text-faint">Waiting for the run's first event.</p>
   return (
@@ -92,16 +82,12 @@ export function Timeline({ events = [], start }) {
   )
 }
 
-// The engine log renders through the shared LogView (ANSI colors, folded repeats, log
-// search, exact phase jumps); this wrapper only carries the panel caption. `focus` is the
-// diagnosis panel's jump target (an object, so asking for the same line twice re-scrolls).
 export function Output({ log, height = '50vh', showPhases = true, focus = null }) {
   return <LogView log={log} height={height} showPhases={showPhases} focus={focus} />
 }
 
 const fmtBytes = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 
-// Order a reader wants: the report, then the team write-ups, then the raw harness capture.
 const CATS = [
   ['Report', (rel, base) => ['REPORT.md', 'collection.json', 'index.json'].includes(base)],
   ['Blue', (rel, base) => base === 'BLUE-TEAM.md' || rel.startsWith('evidence/blue')],
@@ -146,8 +132,6 @@ function FileGroups({ rows, group, onPreview, onDownload }) {
   )
 }
 
-// runId selects the API workspace; range opts into the whole range's evidence tree.
-// Directory names are descriptive labels, never assumed to be valid dashboard run IDs.
 export function Evidence({ runId, range }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState(null)
@@ -185,7 +169,6 @@ export function Evidence({ runId, range }) {
   })
   const mine = groups.get(runId) || []
   const others = [...groups].filter(([g]) => g !== runId)
-  // The API needs the bearer header, so a row fetches the file and hands the blob to the browser.
   const grab = async (path, name) => {
     try {
       const blob = await api.runArtifactFile(runId, path)
@@ -199,8 +182,6 @@ export function Evidence({ runId, range }) {
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) { setErr(e) }
   }
-  // Browsers throttle programmatic downloads; a small gap keeps "download all" from dropping
-  // files when a run's evidence carries a couple hundred of them.
   const grabAll = async (list) => {
     for (const r of list) {
       await grab(r.path, r.path.split('/').pop())
@@ -272,11 +253,9 @@ export default function Run() {
   const [events, setEvents] = useState([])
   const [err, setErr] = useState(null)
   const [attempt, setAttempt] = useState(0)
-  const [resetBox, setResetBox] = useState(null) // null = closed, {} | {team} = prefill
+  const [resetBox, setResetBox] = useState(null)
   const [diagnosis, setDiagnosis] = useState(null)
   const [timelineOpen, setTimelineOpen] = useState(true)
-  // A jump target for the Output panel: a new object on every click so LogView re-scrolls
-  // even when the same line is asked for twice.
   const [focus, setFocus] = useState(null)
   const log = useRunLog(id)
   const refresh = useRef(null)
@@ -302,21 +281,15 @@ export default function Run() {
         api.run(id).then((r) => { if (active) { setRun(r); setErr(null) } })
           .catch((e) => { if (active) setErr(e) }),
         api.runInventory(id).then((r) => { if (active) setInventory(r) }).catch(() => {}),
-        // The triage verdict follows the same poll as the record: a run that fails or
-        // stalls while the page is open updates its diagnosis without a reload.
         api.runDiagnosis(id).then((r) => { if (active) setDiagnosis(r) }).catch(() => {}),
       ]).finally(() => { pending = null })
       return pending
     }
     refresh.current = load
     void load()
-    // Range inventory changes during deploy/teardown AND during follow-up runs, even
-    // when this diagnostic run is terminal. Do not leave it frozen at the first fetch.
     const timer = setInterval(load, 5000)
     return () => { active = false; refresh.current = null; clearInterval(timer) }
   }, [id, attempt])
-  // A token saved from the dialog refetches this run immediately: the record, inventory
-  // and diagnosis were pulled with the old (or missing) token (2026-11-06 audit).
   useEffect(() => onTokenChanged(() => refresh.current?.()), [])
   useEffect(() => {
     if (!run?.comp_id) return
@@ -331,31 +304,18 @@ export default function Run() {
   }, [run, comp])
 
   if (err) {
-    // The first fetch of a deep link occasionally races the service (a fresh "Open run"
-    // landed on a raw "no such run" / 500 that a reload cured) — offer the retry inline.
     return <div className="p-10"><ErrorBanner error={err} onRetry={() => { setErr(null); setAttempt((a) => a + 1) }} /></div>
   }
   if (!run) return <div className="flex justify-center p-10"><Spinner /></div>
 
   const boxes = comp?.boxes || []
   const range = inventory?.range || null
-  // This range's engine is not settled while any non-scrim operation is in flight: a deploy
-  // builds it, a destroy removes it, a verify/redeploy/start moves the workspace under it.
-  // The range's own `settled` fact covers operations started elsewhere; the current run is
-  // the fallback while the inventory is still loading. A NEW deploy is allowed (it builds a
-  // separate range) and destroy stays available (it cancels the deploy).
   const rangeBusy = range?.settled === false || !!range?.deploying || !!range?.tearing_down
     || (live && run.action !== 'scrim')
-  // Verify and box-reset act on DEPLOYED boxes: a deploy that never reached phase 4
-  // (the golden set) has none, and each offered click produced a string of meaningless
-  // check failures (2026-11-06 audit). `deploy_phase` is the range's own record of how
-  // far the build got; older workspaces without it fall back to the failure flags.
   const deployBuilt = range
     ? (range.deploy_phase != null ? range.deploy_phase >= 4
       : !range.deploy_failed && range.state !== 'failed')
     : true
-  // Verify/reset act on the range itself: nothing to verify once retired, and a deploy or
-  // teardown in flight means the workspace is still moving under them.
   const rangeActionsBlocked = rangeBusy || range?.state === 'retired' || !deployBuilt
   const rangeBlockedReason = range?.state === 'retired'
     ? 'This range is retired; its live actions are done.'
@@ -363,15 +323,8 @@ export default function Run() {
       : !deployBuilt
         ? `This range's deploy never reached phase 4 (the golden set)${range?.deploy_phase != null ? ` — it stopped at phase ${range.deploy_phase}` : ''}: there are no boxes to verify or reset. Redeploy first; destroy any leftovers the failed build recorded.`
         : undefined
-  // A retired range has no teardown left unless it still records kept templates, in which
-  // case the same button is the reclaim.
   const reclaimKept = !!(range?.reclaimable_templates && range?.state === 'retired')
-  // No inventory yet means no range to tear down: a plan/no-workspace run must not offer a
-  // destroy, and a slow inventory fetch must not flash one over the page.
   const destroyOffered = !!range && (range.state !== 'retired' || reclaimKept)
-  // A live range has no teardown journal at all; the journal line exists only once a destroy
-  // touched the range, and there red01's absence is what separates "retired" from "a VM
-  // holding the LLM key is still up".
   const teardown = inventory?.teardown?.run_id || inventory?.teardown?.done?.length ? inventory.teardown : null
   const teams = range?.teams ?? '—'
   const runFacts = [
@@ -438,7 +391,6 @@ export default function Run() {
             <span className="chip shrink-0 bg-danger-soft px-2.5 py-1 text-danger" title="The estate's own machines are gone, but a VM it never owned survived">range teardown failed</span>
           )}
         </div>
-        {/* One row, clipped rather than wrapped: a raggedy header was the old page's worst tell. */}
         <div className="mt-2 flex min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap font-mono text-xs text-faint">
           <span className="min-w-0 truncate" title={run.id}>{run.id}</span>
           <span className="shrink-0" title="Engine ref">{run.engine_ref || 'main'}</span>

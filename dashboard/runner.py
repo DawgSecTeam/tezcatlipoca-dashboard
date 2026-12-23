@@ -27,13 +27,7 @@ from dashboard.store import RunIdCollision
 
 log = logging.getLogger(__name__)
 
-# A run pins a tezcatlipoca branch, tag or SHA. Restrictive on purpose: the ref reaches git
-# through `worktree add` as a positional arg, so a leading `-` would parse as a git option
-# (F-206: the MCP submit_run path reached submit() with no validation at all). Same pattern
-# as app.py's _ENGINE_REF_RE — defined here rather than imported to avoid a circular import
-# (app.py imports runner.py).
 _ENGINE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$")
-
 
 def _checked_engine_ref(ref):
     """Refuse anything that is not branch/tag/SHA-shaped; empty means the service default.
@@ -51,11 +45,6 @@ def _checked_engine_ref(ref):
             f"'.', '_', '/' and '-', not starting with '-' or '.', no '..', '//', '@{{'")
     return ref
 
-# Flags that decide WHICH workspace/host/identity a driver acts on. `extra_args` is appended
-# AFTER the driver's own flags and argparse keeps the LAST value, so a caller embedding one of
-# these could drive (or destroy) another range past every queue guard — the run record would
-# still name the guarded workspace (F-069). Production uses `extra_args` for harness knobs
-# (`--red-storage`, `--red-mode`), so the flags themselves are refused rather than the field.
 RUNNER_OWNED_FLAGS = frozenset({"--comp-dir", "--engine-ip", "--teams", "--scoring-vmid",
                                 "--team-identifiers", "--nodes", "--platform"})
 
@@ -64,42 +53,19 @@ PHASE_NAMES = {
     5: "firewall_bootstrap", 6: "repair_sweep", 7: "domains_and_final", 8: "seed",
 }
 FAIL_FAST_ACTIONS = ("deploy", "plan", "scrim")
-# The one action with boundaries to hold at: verify/destroy/redeploy report a single stage,
-# and a parked scrim would freeze its harness while red, blue and the clock keep running.
 PAUSABLE_ACTIONS = ("deploy",)
-# Actions whose driver reports no engine phase: they get ONE stage event, not the range's
-# stale deploy phases (a 6-second teardown used to re-emit phase 1/8..8/8 in one second).
 SINGLE_STEP_STAGES = {"verify": "verify", "destroy": "teardown", "redeploy": "redeploy",
                       "start": "competition start", "freeze": "competition freeze",
                       "resume": "competition resume", "end": "competition end",
                       "delete_team": "team removal"}
-# Actions that act on the workspace an earlier run built (ownership and the estate document
-# — which carries the run id, the secrets and the VM inventory — live there) instead of
-# seeding their own.
-# A deploy that failed mid-pipeline could only be destroyed and rebuilt: --from-phase was
-# plumbed but unreachable, because `deploy` seeds a fresh workspace (no estate document, so
-# the driver refused). resume_deploy acts on the owning workspace like a RANGE_ACTION.
 RESUME_ACTIONS = ("resume_deploy",)
 RANGE_ACTIONS = ("verify", "destroy", "redeploy", "start", "freeze", "resume", "end",
                  "delete_team")
-# Actions that drive the competition itself. They have nothing to drive while a deploy on the
-# same workspace is still building it (the engine can already answer /api/engine before the
-# later phases seed teams and bring the portal up), and submitting one used to cancel the
-# deploy through the live-run cleanup that only destroy should do.
 LIFECYCLE_ACTIONS = ("start", "freeze", "resume", "end")
-# Range actions that need a settled engine. Refused while a deploy is in flight: verify reads
-# a half-built document, redeploy resets VMs the deploy is still creating, delete_team removes
-# a team the deploy has not seeded yet. Destroy is exempt deliberately — it cancels the deploy
-# that owns the workspace.
 SETTLED_RANGE_ACTIONS = LIFECYCLE_ACTIONS + ("verify", "redeploy", "delete_team")
 
-# Third-party packages the engine drivers import in-process. The service's own interpreter IS
-# the drivers' interpreter, so a venv that predates a dependency fails deep inside a deploy
-# (ModuleNotFoundError: toml, at phase 2, after minutes of work) instead of at submit —
-# checked here so a stale venv costs a refusal, not a run.
 DRIVER_DEPS = ("toml", "requests", "urllib3", "yaml", "dotenv", "PIL", "cryptography",
                "websocket", "paramiko", "mysql.connector", "google.protobuf", "grpc")
-
 
 def artifacts_root(run):
     """Where a run's test folders live: the workspace it acted on.
@@ -118,7 +84,6 @@ def artifacts_root(run):
         return root
     flushed = Path(run["run_dir"]) / "evidence"
     return flushed if flushed.is_dir() else root
-
 
 class RunRefused(Exception):
     pass
@@ -149,8 +114,6 @@ def scrim_lock_holder(workspace):
         fcntl.flock(fh, fcntl.LOCK_UN)
     return None
 
-
-
 def missing_driver_deps(spec=importlib.util.find_spec):
     """Third-party modules this interpreter cannot import but the drivers need."""
     missing = []
@@ -162,11 +125,9 @@ def missing_driver_deps(spec=importlib.util.find_spec):
             missing.append(name)
     return missing
 
-
 def valid_comp_id(comp_id):
     """A competition name is ONE path component under the competitions checkout."""
     return bool(COMP_ID_RE.match(str(comp_id or "")))
-
 
 def _checked_extra_args(params):
     """The caller's extra driver flags, refusing any that the queue itself owns."""
@@ -174,8 +135,6 @@ def _checked_extra_args(params):
     extra = raw.split() if isinstance(raw, str) else [str(a) for a in raw]
     for arg in extra:
         flag = arg.split("=", 1)[0]
-        # argparse accepts unambiguous long-option prefixes (`--comp-d` means `--comp-dir`),
-        # so an exact-name deny list is bypassable; refuse any prefix of an owned flag.
         owned = next((f for f in RUNNER_OWNED_FLAGS if f.startswith(flag)), None)
         if owned:
             raise RunRefused(
@@ -184,29 +143,18 @@ def _checked_extra_args(params):
                 f"guarded for")
     return extra
 
-
 def build_command(action, comp_id, ws, params, nodes_file=None):
-    # The drivers an operator would type, with the workspace as the comp dir.
     py, ws = sys.executable, str(ws)
     extra = _checked_extra_args(params)
     if action in RESUME_ACTIONS:
-        # The workspace's own document says how far it got and whether the range was meant to
-        # stay held; a resume re-enters at the phase that failed rather than at the one that
-        # completed, since a phase writes last_phase only once it finishes.
         flat = estate.load_flat(ws)
         phase = params.get("from_phase") or int(flat.get("last_phase") or 0) + 1
         cmd = [py, "create-competition.py", "--comp-dir", ws, "--competition", comp_id,
                "--from-phase", str(phase), "--yes"]
         if params.get("teams"):
-            # Only a resume from a preflight-only failure needs this: every later phase
-            # records the roster, and the driver reuses it.
             cmd += ["--teams", str(params["teams"])]
         if flat.get("hold_start"):
             cmd.append("--hold-start")
-        # The identity knobs must ride a resume too (run-ffc3e740: without them the
-        # plan derived default slots and the collision preflight refused OUR OWN
-        # live range back). The state doc records the roster, but template/golden
-        # slots are still computed from these flags before readback happens.
         for flag, key in (("--scoring-vmid", "scoring_vmid"),
                           ("--team-identifiers", "team_identifiers"),
                           ("--engine-mgmt-ip", "engine_mgmt_ip"),
@@ -215,16 +163,12 @@ def build_command(action, comp_id, ws, params, nodes_file=None):
             if params.get(key):
                 cmd += [flag, str(params[key])]
         if params.get("force_from_phase"):
-            # The cursor can lie when an earlier refused resume preflight zeroed it
-            # (run-5069a3bd lineage); force says: the phase reality, not the cursor.
             cmd.append("--force-from-phase")
     elif action in ("deploy", "plan"):
         cmd = [py, "create-competition.py", "--comp-dir", ws, "--competition", comp_id,
                "--teams", str(params.get("teams") or 2), "--yes"]
         if nodes_file:
             cmd += ["--nodes", str(nodes_file)]
-        # One range, one platform: the engine records it in the state document, so every
-        # later action (verify, destroy, scrim) follows the run's own record.
         platform = str(params.get("platform") or nodes.PROXMOX)
         if platform not in nodes.KNOWN:
             raise RunRefused(f"unknown platform {platform!r} (known: {', '.join(nodes.KNOWN)})")
@@ -245,9 +189,6 @@ def build_command(action, comp_id, ws, params, nodes_file=None):
             cmd.append("--force-from-phase")
         if action == "plan":
             cmd.append("--plan-only")
-        # Deploy and start are separate steps: the default ends the deploy with the
-        # competition NOT started (engine paused, clock unstarted, injects deferred);
-        # start_after_deploy buys the old one-shot behavior back.
         if not params.get("start_after_deploy"):
             cmd.append("--hold-start")
     elif action in ("start", "freeze", "resume", "end"):
@@ -291,7 +232,6 @@ def build_command(action, comp_id, ws, params, nodes_file=None):
         raise RunRefused(f"unknown action {action!r}")
     return cmd + extra
 
-
 def _fetch_origin(engine_repo, attempts=3):
     """GitHub resets the odd connection; a transient reset must not refuse a run that can
     still name the commit it will execute (live: three RunRefusals in one evening)."""
@@ -305,7 +245,6 @@ def _fetch_origin(engine_repo, attempts=3):
             time.sleep(2 * (attempt + 1))
     return fetch
 
-
 class RunManager:
     def __init__(self, store, bus):
         self.store, self.bus = store, bus
@@ -313,16 +252,10 @@ class RunManager:
         self.runs_dir = self.data / "runs"
         self.engine_repo = self.data / "engine"
         self.comps_repo = self.data / "competitions"
-        self._procs = {}  # run_id -> Popen
+        self._procs = {}
         self._lock = threading.Lock()
-        # Serializes the lifecycle check with its run insert: two simultaneous Starts both
-        # read "no lifecycle operation" and both created a row.
         self._submit_lock = threading.Lock()
-        # How long a SIGKILLed orphan driver gets to disappear before its reclaim is left to
-        # a human: a driver that survives still holds the workspace the reclaim would rewrite.
         self.orphan_kill_grace = 5.0
-
-    # ---- startup reconciliation ----
 
     def reconcile_orphans(self):
         """Fail every non-terminal run this lifetime holds no process for.
@@ -352,8 +285,6 @@ class RunManager:
                 if pgid:
                     fields["terminated_pid"] = pgid
                 if self._owns_workspace(run, "failed"):
-                    # The intent, persisted BEFORE the reclaim acts: the next start finishes
-                    # a reclaim this process dies before submitting.
                     fields["reclaim_state"] = "pending"
             else:
                 error += (f"; driver process group {pgid} survived SIGKILL after the grace "
@@ -362,35 +293,19 @@ class RunManager:
             fields["error"] = error
             self.store.update_run(run_id, **fields)
             self._append_run_log(run, f"failed: {error}")
-            # The orphan's worker never reached its `finally`: scrub the log the driver wrote
-            # (the banner class, F-056) and release the engine worktree whose .env copy holds
-            # the estate token (F-070).
             self._scrub_run_log(run)
             self._release_orphan_worktree(run)
             self._emit(run_id, "state", data={"state": "failed", "orphaned": True,
                                                "error": error})
             log.warning("closed orphaned run %s (%s/%s): %s", run_id, run["comp_id"],
                         run["action"], error)
-        # A restart used to close the row and leave a fully live estate behind: run-425e6b8d
-        # was orphaned at 19:56 with engine, 8 team boxes and red01 up, and five later scrims
-        # adopted that range. Reclaim only what the orphan itself built.
-        # A teardown killed between tiers leaves the range half destroyed and nothing re-runs it
-        # (live 2026-12-07: two destroys died with the service and the ranges sat until the next
-        # day). A destroy is idempotent and journal-resumable, so re-submit the same one. This
-        # runs BEFORE the reclaim intents so a reclaim whose destroy already exists (a crash
-        # after `submit` but before the journal update) adopts it instead of tearing down twice.
         for run in orphans:
             if run.get("action") == "destroy":
                 self._requeue_teardown(run)
-        # Every pending intent is resumed here — the ones just written and the ones a crashed
-        # start left.
         for run in self.store.list_runs():
             if run.get("reclaim_state") != "pending":
                 continue
             ws = Path(run["run_dir"]) / "comp" if run.get("run_dir") else None
-            # A crash after `submit` but before the journal update leaves BOTH the pending
-            # intent and the destroy run it submitted. Adopt that run: submitting a second
-            # teardown would put two writers on one range.
             live = self._live_run_for(str(ws), ("destroy",)) if ws else None
             if live is not None:
                 self.store.update_run(run["id"], reclaim_state="submitted",
@@ -414,8 +329,6 @@ class RunManager:
             pgid = int(pgid)
         except (TypeError, ValueError):
             return True
-        # 0/1 are never a driver: killpg(0) would signal this process's own group and
-        # killpg(1) init. A corrupt record must cost a reclaim, not the host.
         if pgid <= 1:
             return True
         try:
@@ -479,13 +392,11 @@ class RunManager:
             elif run["state"] in ("succeeded", "failed", "cancelled"):
                 outcome = "done" if run["state"] == "succeeded" else "failed"
             else:
-                continue                     # still running: _finish will resolve it
+                continue
             if self.store.resolve_request_if_approved(req["id"], outcome):
                 resolved.append(req["id"])
                 log.warning("resolved orphaned reset request %s as %s", req["id"], outcome)
         return resolved
-
-    # ---- repo checkouts ----
 
     def ensure_repos(self):
         self.runs_dir.mkdir(parents=True, exist_ok=True)
@@ -518,8 +429,6 @@ class RunManager:
             return detail
         return ""
 
-    # ---- lifecycle ----
-
     def _new_run_dir(self):
         """A fresh run id and its prepared directory (F-224: 64 bits of UUID4, not 32).
 
@@ -529,36 +438,20 @@ class RunManager:
         run_id = "run-" + uuid.uuid4().hex[:16]
         run_dir = self.runs_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
-        # The run log holds the driver's deploy banner; the dir holds the whole run's debris.
         os.chmod(run_dir, 0o700)
         (run_dir / "run.log").touch(exist_ok=True)
         os.chmod(run_dir / "run.log", 0o600)
         return run_id, run_dir
 
     def submit(self, comp_id, action, engine_ref=None, params=None):
-        # F-206: validate engine_ref HERE, at the top, so every caller — REST, MCP
-        # submit_run, internal auto-reclaim — is protected. The REST path pre-validates in
-        # app.py, but the MCP tool called submit() directly with no validation, and a ref
-        # like `--upload-pack=evil` reached `git worktree add` as a positional arg.
         engine_ref = _checked_engine_ref(engine_ref)
-        # A competition name is joined onto the competitions checkout and onto run paths: a
-        # separator or `..` reaches OUTSIDE the checkout at submit (seed, COMPFILE read) while
-        # the run record still names the submitted competition (F-069).
         if not valid_comp_id(comp_id):
             raise RunRefused(f"invalid competition id {comp_id!r}: a competition name is one "
                              f"path component under the competitions checkout")
         params = dict(params or {})
-        # Internal workspace targeting is manager-owned, not a caller-supplied override.
         params.pop("_destroy_comp_dir", None)
-        # Runner-owned driver flags are refused before any work: the same check guards the
-        # command built later, but a refusal here costs no fetch/worktree and reaches the client.
         _checked_extra_args(params)
-        # No ref named -> the service's pinned default (config.default_engine_ref): v0.3.0
-        # is the estate release, and a worktree cut at an older revision reads a state
-        # shape this service no longer projects.
         engine_ref = (engine_ref or "").strip() or config.default_engine_ref()
-        # Only deploy/plan/scrim take a team COUNT; a redeploy's `teams` is a selector
-        # ("team2", "2" or the subnet identifier "102"), so int() there would 500.
         if params.get("teams") and (action in ("deploy", "plan", "scrim")
                                      or action in RESUME_ACTIONS):
             try:
@@ -566,8 +459,6 @@ class RunManager:
             except (TypeError, ValueError) as exc:
                 raise RunRefused(f"teams must be a number for a {action}: "
                                  f"{params['teams']!r}") from exc
-        # One range, one platform (recorded by the engine in its state document); a gcp
-        # run gets its zone from the catalog entry, so a node selection is meaningless.
         platform = str(params.get("platform") or nodes.PROXMOX)
         if platform not in nodes.KNOWN:
             raise RunRefused(f"unknown platform {platform!r} (known: {', '.join(nodes.KNOWN)})")
@@ -580,9 +471,6 @@ class RunManager:
         if not (comp_src / "Compfile").exists():
             raise RunRefused(f"no such competition: {comp_id}" + (
                 f" — the definitions checkout did not refresh: {stale}" if stale else ""))
-        # A deploy/plan seeds a NEW workspace under its own run dir; letting comp_dir point
-        # it at an existing range made the deploy write into that range (and mint its portal
-        # token for the wrong path). comp_dir belongs to actions on an existing range.
         if action in ("deploy", "plan") and params.get("comp_dir"):
             raise RunRefused(
                 f"{action} builds a new workspace — comp_dir is only for actions on an "
@@ -600,27 +488,11 @@ class RunManager:
                 f"{', '.join(missing)} — the engine drivers run under it, so a run would die "
                 "inside the deploy. Install the service's requirements in its venv "
                 "(.venv/bin/pip install -r requirements.txt) and submit again.")
-        # F-224: 32 bits of UUID4 collided at ~78k runs (birthday paradox), and the
-        # mkdir(exist_ok=True) silently reused the existing dir while the store's plain
-        # INSERT raised an unhandled IntegrityError. 64 bits puts the collision probability
-        # beyond any realistic run count; the store still signals a collision (RunIdCollision)
-        # and the create loop below retries with a fresh id.
         run_id, run_dir = self._new_run_dir()
-        # A scrim normally DEPLOYS its own range, so it seeds its own workspace — but
-        # --skip-deploy/--resume-event run against the range an earlier deploy built, whose
-        # secrets (teams.json) and ownership live in THAT workspace: seeding a fresh one made
-        # the harness die immediately on a missing teams.json (live 2026-10-15, run-63fb7e14).
         resume_scope = action == "scrim" and (params.get("skip_deploy")
                                               or params.get("resume_event"))
         if action in RANGE_ACTIONS + RESUME_ACTIONS or resume_scope \
                 or params.get("comp_dir"):
-            # These act on the workspace that HOLDS the range: ownership (which VMs may be
-            # touched) and the estate state document (run id, secrets, VM inventory) live in
-            # the workspace a PRIOR run built, and a freshly seeded one has none — the
-            # teardown refused ("carries no run id, so ownership cannot be proven"), the
-            # verify had nothing to read, and the queue could never clean up or verify what
-            # it deployed (2026-10-14). Resolve it at submit so a hopeless run is refused
-            # before a run record exists.
             target = self._range_workspace(comp_id, params, action)
             if target is None:
                 raise RunRefused(
@@ -646,11 +518,6 @@ class RunManager:
                         f"since {holder.get('started') or '?'}) — it owns red01 and the "
                         f"fire-test target, so the range cannot be torn down until it "
                         f"finishes or is cancelled")
-            # A scrim measures a range; a redeploy/verify/delete_team rewrites it. The
-            # engine's lock only serialises scrim-vs-scrim, so a redeploy rolled boxes to
-            # `succeeded rc=0` at 04:49:47 while the lock holder was mid-scrim on the same
-            # workspace (run-ffc3e740 lineage). The queue owns this knowledge, so refuse it
-            # here rather than trusting the engine to notice.
             RANGE_WRITERS = ("redeploy", "verify", "delete_team", "start", "freeze",
                              "resume", "end")
             if action == "scrim":
@@ -660,28 +527,18 @@ class RunManager:
                         f"{moving['id']} is running a {moving['action']} on this range — a "
                         f"scrim cannot start while the range is moving under it")
             elif action in RANGE_WRITERS and action != "start":
-                # `start` has its own, more specific refusal below (the scrim harness starts
-                # the competition itself), so this generic wording must not shadow it.
                 live_scrim = self._live_run_for(target, ("scrim",))
                 if live_scrim is not None:
                     raise RunRefused(
                         f"{live_scrim['id']} is running a scrim on this range — a "
                         f"{action} would rewrite the range the scrim is measuring")
                 if action in ("redeploy", "verify", "delete_team"):
-                    # F-207: the scrim-only check above let two verifies (or a verify and a
-                    # redeploy) BOTH queue on one workspace — each rewrites the range the
-                    # other is reading/writing. Refuse when a fellow range-writer is in
-                    # flight, not just a scrim. The check is repeated under _submit_lock
-                    # just before the row is created (see below) to close the TOCTOU window.
                     live_writer = self._live_run_for(
                         target, ("redeploy", "verify", "delete_team"))
                     if live_writer is not None:
                         raise RunRefused(
                             f"{live_writer['id']} is running a {live_writer['action']} on "
                             f"this range — a second {action} would rewrite the range under it")
-            # The UI hides lifecycle controls on a failed/incomplete range (`torn`), but the
-            # API and MCP reach the same workspace. The engine may answer from a leftover VM;
-            # the range has no infrastructure the lifecycle can drive.
             if action in LIFECYCLE_ACTIONS:
                 rng = next((r for r in ranges.build_ranges(self.store)
                             if r["key"] == str(target)), None)
@@ -695,14 +552,9 @@ class RunManager:
                     raise RunRefused(
                         f"{live_deploy['id']} is still deploying this range — the engine is "
                         f"not ready to {action} it until that deploy finishes")
-            # Starting the clock in the middle of a box reset or a verify would score a range
-            # that is still moving under it. Pause/resume/end remain available: stopping is
-            # always safe, and an operator may need it while a recovery run is in flight.
             if action == "start":
                 flat = estate.load_flat(target)
                 if flat.get("started") and not params.get("force_start"):
-                    # Four starts on one range in 54 minutes (2026-11-13) moved T0 three
-                    # times and made every score computed across that window meaningless.
                     raise RunRefused(
                         "the competition clock already started (the estate document records "
                         "run.started=true) — freeze or end it, or pass force_start to "
@@ -713,41 +565,19 @@ class RunManager:
                         f"{live_range_op['id']} is still running a "
                         f"{live_range_op['action']} on this range — the competition cannot "
                         f"start until it finishes")
-                # A scrim starts the competition itself; during its deploy phase the engine
-                # can already answer "ready", and a manual start would race the harness.
                 live_scrim = self._live_run_for(target, ("scrim",))
                 if live_scrim is not None:
                     raise RunRefused(
                         f"{live_scrim['id']} is running a scrim on this range — the scrim "
                         f"harness starts the competition itself")
-            # A teardown is removing the very VMs these actions need. Let it finish; only a
-            # second destroy (a deliberate retry) may overlap it.
             if action != "destroy":
                 live_destroy = self._live_run_for(target, ("destroy",))
                 if live_destroy is not None:
                     raise RunRefused(
                         f"{live_destroy['id']} is tearing this range down — "
                         f"nothing else can run against it until that finishes")
-            # Two lifecycle operations on one workspace race each other (the second start
-            # used to queue behind the first and drive a competition that was already
-            # started). One at a time is enough: the engine is not polling us for feeds.
-            # The check is repeated under the submit lock just before the row is created.
-            # A destroy tears the range down under the deploy that owns it; the deploy then
-            # hangs on a dead box and keeps the engine lock (live: run-084bf18b was refused
-            # while the destroyed run's create-competition still held the lock, pid orphaned).
-            # Every other action must leave that deploy alone: cancelling it was how a
-            # "start" submitted during a deploy killed the deploy. Cancel the RESOLVED
-            # workspace, not params["comp_dir"]: a destroy submitted without an explicit
-            # comp_dir (the API, MCP, the run page) used to pass None and cancel nothing.
             if action == "destroy":
                 self._cancel_live_runs_for_comp_dir(target)
-        # F-207/F-224: the check-then-act window. Every live-run guard above reads the
-        # store BEFORE this lock is held, so two simultaneous submits could both read "no
-        # live run" and both create a row. The lock now covers ALL actions (not just
-        # lifecycle), serializing the FINAL guard with the insert so exactly one submit
-        # wins. It is a plain threading.Lock held only across a store read + insert — no
-        # code path calls submit() while holding it, so it cannot deadlock. The create is
-        # wrapped in a retry loop for the (now rare) run-id collision (F-224).
         with self._submit_lock:
             if action in LIFECYCLE_ACTIONS:
                 live_lifecycle = self._live_run_for(params.get("_destroy_comp_dir"),
@@ -757,9 +587,6 @@ class RunManager:
                         f"{live_lifecycle['id']} is already running the competition "
                         f"{live_lifecycle['action']} — wait for it to finish")
             elif action in ("redeploy", "verify", "delete_team"):
-                # Re-check the range-writer guard under the lock: the same check above ran
-                # before the lock was held, and two verifies submitted together both passed
-                # it (F-207).
                 live_writer = self._live_run_for(params.get("_destroy_comp_dir"),
                                                  ("redeploy", "verify", "delete_team"))
                 if live_writer is not None:
@@ -772,23 +599,17 @@ class RunManager:
                                                    params, run_dir, run_dir / "run.log")
                     break
                 except RunIdCollision:
-                    # F-224: the id collided with an existing row. Drop the dir we just
-                    # prepared and retry with a fresh id.
                     shutil.rmtree(run_dir, ignore_errors=True)
                     run_id, run_dir = self._new_run_dir()
             else:
                 raise RunRefused("could not allocate a unique run id after 5 attempts")
         if action == "deploy":
-            # A deployed portal needs a channel back to THIS dashboard (the reset-request
-            # sync): a per-range token minted once per range, keyed on the workspace the
-            # deploy is about to build. The URL rides the service env (TEZ_PUBLIC_URL) —
-            # unset it and portals deploy without the channel.
             self.store.mint_range_token(str(run_dir / "comp"), comp_id)
         self._emit(run_id, "lifecycle", data={"state": "queued", "action": action})
         try:
             threading.Thread(target=self._run, args=(record, comp_src, engine_ref),
                              daemon=True, name=f"run:{run_id}").start()
-        except Exception as exc:  # a queued row with no worker is unmanageable forever
+        except Exception as exc:
             self._finish(run_id, None, error=f"worker did not start: {exc}")
             raise RunRefused(f"run {run_id} could not start: {exc}") from exc
         log.info("queued %s %s/%s at %s (workspace=%s)", run_id, comp_id, action,
@@ -823,14 +644,8 @@ class RunManager:
         if explicit:
             ws = Path(explicit).resolve()
             rng = by_key.get(str(ws))
-            # Check every record, not just the group's newest comp_id: an old malformed
-            # cross-comp follow-up must not grant access to the original range.
             if rng is None or any(run["comp_id"] != comp_id for run in rng["runs"]):
                 raise RunRefused(f"workspace {ws} does not belong to competition {comp_id}")
-            # The same ownership proof the auto branch requires: a seeded stub with a
-            # Compfile but no estate run id is not a deployed range, and an explicit path
-            # used to be enough to drive competition-ops against it. Destroy is exempt: it
-            # is the operation that cleans such a stub up.
             if action != "destroy" and not estate.load_flat(ws).get("run_id"):
                 raise RunRefused(
                     f"workspace {ws} carries no estate run id — it is not a deployed range")
@@ -843,7 +658,7 @@ class RunManager:
                     f"nothing to {action} (a fresh deploy builds a new range)")
             return ws
         retired, reclaimable, candidates = [], [], []
-        for run in self.store.list_runs(comp_id=comp_id):        # newest first
+        for run in self.store.list_runs(comp_id=comp_id):
             ws = Path(run["run_dir"]) / "comp"
             if not (ws / "Compfile").exists():
                 continue
@@ -925,7 +740,7 @@ class RunManager:
         if not comp_dir:
             return None
         wanted = str(Path(comp_dir).resolve())
-        for run in self.store.list_runs():          # newest first
+        for run in self.store.list_runs():
             if run.get("action") in actions and run.get("state") in ranges.IN_FLIGHT \
                     and ranges.range_key(run) == wanted:
                 return run
@@ -942,7 +757,7 @@ class RunManager:
         if not comp_dir:
             return
         wanted = str(Path(comp_dir).resolve())
-        for run in self.store.list_runs():          # newest first
+        for run in self.store.list_runs():
             if run["state"] not in ranges.IN_FLIGHT or ranges.range_key(run) != wanted:
                 continue
             try:
@@ -965,9 +780,6 @@ class RunManager:
             self._emit(run_id, "lifecycle", data={"state": "cancelling"})
             log.info("cancel requested for %s (pid %s)", run_id, proc.pid)
             return self.store.get_run(run_id)
-        # The worker may still be provisioning (git fetch, worktree) before it spawns the
-        # driver: the record already says queued/running but there is no process to signal.
-        # Record the request; _run refuses to spawn, or kills the driver the moment it does.
         if run["state"] in ranges.IN_FLIGHT:
             if not self._cancel_requested(run_id):
                 self._emit(run_id, "lifecycle", data={"state": "cancelling"})
@@ -995,11 +807,8 @@ class RunManager:
         if self._deploy_phase(run_dir / "comp") >= 8:
             raise RunRefused("the deploy is past its last phase — no boundary left to hold at")
         request = run_dir / "pause"
-        if not request.exists():        # a second click is the same request, not a second event
+        if not request.exists():
             request.touch()
-            # Conditional: a deploy can finish between the read above and this write. Writing
-            # `pausing` over `succeeded` left a state with no worker in it, so the range
-            # boarded as building forever and every lifecycle action was refused.
             if not self.store.update_run_if_state(run_id, ("queued", "running", "pausing"),
                                                   state="pausing"):
                 request.unlink(missing_ok=True)
@@ -1019,15 +828,10 @@ class RunManager:
             raise RunRefused(f"run {run_id} is {run['state']} — nothing to resume")
         (Path(run["run_dir"]) / "pause").unlink(missing_ok=True)
         if run["state"] == "pausing":
-            # The driver never reached a boundary, so no tracker will announce this one.
-            # Conditional for the same reason as pause: a run that finished in this window
-            # must not be resurrected into `running` (it would stay building forever).
             if not self.store.update_run_if_state(run_id, ("pausing",), state="running"):
                 raise RunRefused(f"run {run_id} finished before it could be resumed")
             self._emit(run_id, "lifecycle", data={"state": "running", "resumed": True})
         else:
-            # A parked driver clears its marker within the second; the stage tracker sees that
-            # and announces the resume, so one transition keeps one writer.
             self._emit(run_id, "lifecycle", data={"state": "resume_requested"})
         log.info("resume requested for %s (was %s)", run_id, run["state"])
         return {"run": self.store.get_run(run_id), "detail": "resuming"}
@@ -1058,21 +862,10 @@ class RunManager:
         cannot be found at teardown (2026-10-14, run-3aaf37f1, four attempts).
         """
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PATH": config.driver_path(),
-               # The deploy banner prints every credential; this log is captured to disk and
-               # served over HTTP, so ask the engine to redact the console (F-056/F-070).
                "TEZ_REDACT_CONSOLE": "1"}
-        # A6: the engine's teardown_stage copies the run's test folder here BEFORE it
-        # destroys the comp workspace — the workspace is destroy-bound, the run dir outlives
-        # it, so evidence survives the range it came from (run-14ac7f14: 30MB of team logs
-        # and red state were saved only by an operator's last-minute manual archive).
         if run_dir:
             env["TEZ_EVIDENCE_DIR"] = str(Path(run_dir) / "evidence")
-        # Catalog tokens ride the child env: the engine reads them by token_env name, so
-        # no secret is written into the worktree, the run record or the comp workspace.
         env.update(nodes.token_env(nodes.load()))
-        # A gcp run's service-account key materializes as a per-run 0600 file inside the
-        # run dir (it dies with the run's retention) and the engine reads its PATH via
-        # TEZ_GCP_CREDENTIALS_PATH — no secret in the worktree or the run record either.
         if str((params or {}).get("platform") or nodes.PROXMOX) == nodes.GCP:
             entry = nodes.gcp_entry()
             if not entry or not entry.get("credentials"):
@@ -1092,10 +885,6 @@ class RunManager:
         if key and Path(key).is_file():
             key = Path(key).resolve()
             env["TEZ_SSH_PRIVATE_KEY_PATH"] = str(key)
-            # bad-auto reads `<deploy.ssh_key>.pub` beside the private key, and a run host may
-            # hold only the private half — the assume-breach red01 deploy then died on
-            # FileNotFoundError AFTER the range itself was built (2026-10-14). The public half
-            # is in the engine env; materialize it so the two halves always travel together.
             pub = key.with_name(key.name + ".pub")
             public = env.get("TEZ_SSH_PUBLIC_KEY")
             if not pub.exists() and public:
@@ -1147,11 +936,6 @@ class RunManager:
         self.bus.publish(run_id, event)
         return event
 
-    # Minimum length for an estate-secret value to be worth scrubbing from a run log.
-    # Lowered from 8 (audit finding 226): short generated passwords were invisible to the
-    # scrub. Four is the considered floor — values are matched as WHOLE strings, so a
-    # 1-3 char minimum would mangle unrelated text (replacing "abc" hits every "abc" in
-    # the log), while 4+ char generated secrets are specific enough to match safely.
     _SECRET_MIN_LEN = 4
 
     @staticmethod
@@ -1160,9 +944,6 @@ class RunManager:
         values = set()
         flat = estate.load_flat(ws)
         for key, value in flat.items():
-            # Team passwords live under the single flat key `teams` (the roster/secrets
-            # sections flatten into it), so a *password*-shaped key filter missed every one
-            # of them (F-056).
             if key != "teams" and not any(word in key for word in
                                           ("password", "token", "secret", "cred")):
                 continue
@@ -1201,10 +982,8 @@ class RunManager:
             if scrubbed != text:
                 Path(path).write_text(scrubbed)
                 log.warning("scrubbed %d secret value(s) from %s", len(secrets), path)
-            # A log written before the 0600-on-creation fix stays 0644; scrub time is the
-            # last moment this process touches it.
             os.chmod(path, 0o600)
-        except Exception:  # a scrub must never fail the run that already finished
+        except Exception:
             log.exception("could not scrub the run log for %s", run.get("id"))
 
     @staticmethod
@@ -1224,7 +1003,6 @@ class RunManager:
                 if fh.tell():
                     fh.write("\n")
                 fh.write(f"[dashboard] {message}\n")
-            # Covers a log created before the 0600-on-creation fix.
             os.chmod(path, 0o600)
         except OSError as exc:
             log.warning("cannot append to run log %s: %s", path, exc)
@@ -1235,49 +1013,30 @@ class RunManager:
         proc = None
         log_fh = None
         try:
-            # A cancel can land while the worker is still provisioning (before Popen): do not
-            # spend a worktree on a run the operator already asked to stop.
             if self._cancel_requested(run_id):
                 self._finish(run_id, None, cancelling=True)
                 return
             ws = self._workspace(record, comp_src)
             worktree = run_dir / "engine"
             engine_used = self._provision_worktree(worktree, engine_ref, run_dir)
-            # What actually runs, in the record: `engine_ref` is what was ASKED for (a branch
-            # name), `engine_head` the commit that ref resolved to at the cut.
             self.store.update_run(run_id, engine_head=engine_used["commit"])
             nodes_file = self._run_nodes_file(record["params"], run_dir)
             cmd = build_command(record["action"], record["comp_id"], ws, record["params"],
                                 nodes_file)
             child_env = self._driver_env(record["params"], run_dir)
-            # The run's own control file (deploy_lib/pause.py reads it): a per-run path, so a
-            # request cannot outlive its run into a shared workspace.
             child_env["TEZ_PAUSE_FILE"] = str(run_dir / "pause")
-            # The portal ops channel (portal_ops → portal .env): the URL the deployed portal
-            # pushes reset requests to, and this range's own token.
             if config.public_url():
                 child_env["TEZ_OPS_URL"] = config.public_url()
                 token = self.store.token_for_range(str(ws.resolve()))
                 if token:
                     child_env["TEZ_OPS_TOKEN"] = token
-            # `log` is the module logger; the file handle gets its own name so a run's
-            # output stream can never shadow the service log.
             log_fh = open(record["log_path"], "w")
             os.chmod(record["log_path"], 0o600)
             log_fh.write(f"$ engine {engine_used['ref']} @ {engine_used['commit'][:12]}\n")
-            # F-208: the command can carry caller-supplied credentials (`extra_args` is
-            # appended verbatim by build_command). Redact the echoed/logged copy only —
-            # the driver still receives the real cmd via Popen below.
             log_fh.write("$ " + " ".join(_redact_cmd(cmd)) + "\n")
             log_fh.flush()
-            # Keep a request made while the run was still provisioning: writing "running" over
-            # it would make the operator's click look lost.
             state = "pausing" if (run_dir / "pause").exists() else "running"
             self.store.update_run(run_id, state=state, started_at=time.time())
-            # The cut is announced here: carry the resolved commit so a subscriber need not
-            # trust `engine_ref` alone for what this run executes. F-208: `cmd` is redacted
-            # before it reaches the event store, the SSE stream and the MCP cursor — a
-            # credential in extra_args must not be echoed to every subscriber.
             self._emit(run_id, "lifecycle", data={"state": state, "cmd": _redact_cmd(cmd),
                                                   "engine_ref": engine_ref,
                                                   "engine_head": engine_used["commit"]})
@@ -1288,12 +1047,7 @@ class RunManager:
                                     start_new_session=True, env=child_env)
             with self._lock:
                 self._procs[run_id] = proc
-            # The process GROUP id, which `start_new_session=True` makes equal to the pid: a
-            # restart kills this to stop the whole driver tree before reclaiming under it
-            # (F-094). A pid alone would leave its children driving the range.
             self.store.update_run(run_id, pid=proc.pid, pgid=proc.pid)
-            # The cancel may have landed between the pre-flight check and Popen; signal the
-            # process now instead of letting a full deploy run under a teardown.
             if self._cancel_requested(run_id):
                 try:
                     os.killpg(proc.pid, signal.SIGTERM)
@@ -1302,10 +1056,7 @@ class RunManager:
             self._track_stages(run_id, ws, proc, record["action"])
             rc = proc.wait()
             self._finish(run_id, rc, cancelling=rc < 0)
-        except Exception as exc:  # a crashed run must end as a failed run, not a ghost
-            # The traceback goes to the journal (where the exception would otherwise vanish
-            # because this worker is not in uvicorn's request path) and the summary to the
-            # run's own log (where the operator looks).
+        except Exception as exc:
             log.exception("run %s (%s/%s) crashed", run_id, (record or {}).get("comp_id"),
                           (record or {}).get("action"))
             if proc is not None and proc.poll() is None:
@@ -1323,10 +1074,6 @@ class RunManager:
                 except OSError:
                     pass
             if run_dir is not None:
-                # Never discard the range's workspace while its range exists: the estate
-                # document (run id, ownership, teardown journal) is the sanctioned way to
-                # finish a failed teardown (known-issues: a deleted per-run workspace strands
-                # its range).
                 try:
                     workspaces.release(run_dir, self._range_retired(record))
                 except Exception:
@@ -1351,7 +1098,7 @@ class RunManager:
         try:
             text, base, _size, first_line = diagnose._log_tail(run)
             cause = diagnose.find_cause(text, base, first_line) if text else None
-        except Exception:  # never turn bookkeeping into the failure
+        except Exception:
             log.exception("could not derive a cause for %s", run_id)
             return None
         if cause and cause.get("quote"):
@@ -1377,7 +1124,7 @@ class RunManager:
             self.store.update_run(run["id"], verdict=found["verdict"], score=found["score"],
                                   gates=gates, evidence_key=found["key"],
                                   engine_run_id=found.get("engine_run_id"))
-        except Exception:  # a verdict must never turn a finished run into a crash
+        except Exception:
             log.exception("could not record the verdict for %s", run["id"])
             return
         self._append_run_log(
@@ -1397,10 +1144,6 @@ class RunManager:
             state = "failed"
         ended = time.time()
         if error is None and state == "failed":
-            # A driver that exits non-zero without raising leaves `error` NULL (104 of 105
-            # failed rows in the 2026-12 review). The cause is in the log the run already
-            # wrote; diagnose's extractor is the one place that knows how to find and
-            # redact it, so ask it instead of storing a bare rc.
             error = self._derived_error(run_id)
         self.store.update_run(run_id, state=state, returncode=rc, error=error, ended_at=ended)
         run = self.store.get_run(run_id) or {}
@@ -1418,32 +1161,14 @@ class RunManager:
             log.warning("run %s %s/%s %s", run_id, run.get("comp_id"), run.get("action"), detail)
         else:
             log.info("run %s %s/%s %s", run_id, run.get("comp_id"), run.get("action"), detail)
-        # A clean teardown retires the range: close its portal channel (a destroyed range's
-        # portal kept pushing reset requests) and resolve the requests it can never action.
         if state == "succeeded" and run.get("action") == "destroy":
             key = ranges.range_key(run)
             self.store.unpublish_student_range(key)
             self.store.revoke_range_token(key)
             self.store.close_requests_for_range(key)
-        # A deploy that failed holding recorded VMs poisons its own retry: the next
-        # preflight collides on exactly those vmids/bridges (2026-11-06: run-90f48b3a
-        # failed at phase 3 and every later deploy refused on vmid 1420 / bridge vmbr121
-        # until a destroy ran). The reclaim is AUTOMATIC (boss directive 2026-11-08): the
-        # moment a failed deploy comes to rest, the dashboard submits its destroy. The
-        # opt-in checkbox version sat unticked under time pressure and the poisoned-retry
-        # trap stayed armed. A cancel is still the operator's own hand on the wheel — it
-        # rests as `cancelled`, not `failed`, and never reclaims — and a deploy that
-        # crashed before recording any VM reclaims nothing (no-op by design below).
         if state in ("failed", "cancelled") and self._owns_workspace(run, state):
-            # The intent is persisted BEFORE the reclaim is submitted: a crash in that window
-            # leaves `reclaim_state=pending`, and the next start resumes it (F-096).
             self.store.update_run(run_id, reclaim_state="pending")
             self._auto_reclaim(run, rc, state=state)
-        # An approved reset request rides the redeploy run that resolves it: a clean exit
-        # is `done`, anything else is `failed` (the team's chip frees the box either way —
-        # done/denied/failed all allow a new request). The update is conditional so the
-        # approval route (which links approved_run after submit returns) can never overwrite
-        # a resolution that already happened.
         for req in self.store.requests_for_run(run_id):
             outcome = "done" if state == "succeeded" else "failed"
             if self.store.resolve_request_if_approved(req["id"], outcome):
@@ -1496,20 +1221,14 @@ class RunManager:
             self._append_run_log(run, "reclaim skipped: workspace missing")
             return
         if not ranges.has_vms(ws):
-            # Nothing recorded does NOT mean nothing to do: the engine refused this workspace
-            # before it wrote its estate document, its slot reservations then blocked every
-            # later deploy of the competition for the whole TTL, and the range could never
-            # leave the board. The destroy is a clean no-op there and releases the slots.
             log.info("auto-reclaim for %s: workspace records no VMs — submitting the "
                      "no-op reclaim that releases its slots", run_id)
             self._append_run_log(run, "reclaim: workspace records no VMs — releasing its slots")
         try:
-            # templates are what a practice range exists to validate and what makes the retry
-            # affordable: a failed deploy reclaims its VMs, never the goldens phase 4 built
             created = self.submit(run["comp_id"], "destroy", run.get("engine_ref"),
                                   {"comp_dir": str(ws), "teams_only": True,
                                    "reason": f"auto-reclaim after {run_id} {state} (rc={rc})"})
-        except Exception as exc:  # the deploy already failed: a refused reclaim is a note,
+        except Exception as exc:
             log.warning("auto-reclaim for %s refused: %s", run_id, exc)
             self.store.update_run(run_id, reclaim_state="skipped")
             self._append_run_log(run, f"auto-reclaim refused: {exc}")
@@ -1540,7 +1259,7 @@ class RunManager:
         onward["reason"] = f"re-queued after {run['id']} was orphaned mid-teardown"
         try:
             created = self.submit(run["comp_id"], "destroy", run.get("engine_ref"), onward)
-        except Exception as exc:                       # the original failure stays the headline
+        except Exception as exc:
             log.warning("re-queue of teardown %s refused: %s", run["id"], exc)
             return
         log.warning("re-queued teardown %s as %s (%s)", run["id"], created["id"], run["comp_id"])
@@ -1548,8 +1267,6 @@ class RunManager:
     def _cancel_requested(self, run_id):
         _, events = self.store.get_events(run_id, 0)
         return any(e.get("state") == "cancelling" for e in events if e["kind"] == "lifecycle")
-
-    # ---- worktree provisioning ----
 
     def _resolve_ref(self, engine_ref):
         """The ref a run's worktree is actually cut at.
@@ -1570,11 +1287,6 @@ class RunManager:
         return f"origin/{engine_ref}" if probe.returncode == 0 else engine_ref
 
     def _provision_worktree(self, worktree, engine_ref, run_dir):
-        # A discarded fetch return code is how a whole round executed `2358606` while its
-        # records said `main`: `_resolve_ref` then resolved origin/main from whatever cached
-        # remote-tracking ref was on disk, and the run executed an older revision than the one
-        # the UI reported. A run that cannot guarantee which code it will execute must not
-        # start, so a failed fetch refuses (naming the ref and git's error) before any worktree.
         fetch = _fetch_origin(self.engine_repo)
         if fetch.returncode != 0:
             raise RunRefused(f"cannot fetch engine ref {engine_ref!r} from origin: "
@@ -1588,11 +1300,6 @@ class RunManager:
                              f"{proc.stderr.strip()[-200:]}")
         head = subprocess.run(["git", "-C", str(worktree), "rev-parse", "HEAD"],
                               capture_output=True, text=True).stdout.strip()
-        # Per-run configuration. A worktree is a fresh checkout and both config surfaces are
-        # gitignored, so the run carries its own: `.env` (canonical TEZ_* names, which
-        # estate/config.py resolves through its _SPEC) and, when the operator has one, the
-        # native `tezcatlipoca.toml` profile. Without at least one of them a driver starts
-        # with no endpoint, node or API token.
         env_file = config.engine_env_file()
         if env_file:
             shutil.copy2(env_file, worktree / ".env")
@@ -1614,20 +1321,15 @@ class RunManager:
             if slot.is_symlink() or slot.is_file():
                 slot.unlink()
             elif slot.exists():
-                shutil.rmtree(slot, ignore_errors=True)  # empty submodule slot from the worktree
+                shutil.rmtree(slot, ignore_errors=True)
             slot.symlink_to(nakon)
         else:
             subprocess.run(["git", "-C", str(worktree), "submodule", "update", "--init",
                             "vendor/nakon"], capture_output=True)
         return {"ref": resolved, "commit": head}
 
-    # ---- stage tracking ----
-
     def _track_stages(self, run_id, ws, proc, action):
         if action in SINGLE_STEP_STAGES:
-            # No engine phase signal for these: one stage at start, then just wait. Polling
-            # the workspace's state here replayed the range's stale deploy phases under the
-            # teardown's own run id.
             self._stage(run_id, SINGLE_STEP_STAGES[action], 1, 1)
             proc.wait()
             return
@@ -1640,7 +1342,7 @@ class RunManager:
                 if started:
                     self._emit_phase(run_id, started, emitted)
                 held = self._reflect_pause(run_id, ws, held)
-            else:  # scrim: the harness's phases only, and only this run's manifests
+            else:
                 for phase in self._scrim_phases(ws, since):
                     if phase not in seen:
                         seen.add(phase)
@@ -1694,10 +1396,9 @@ class RunManager:
 
     @staticmethod
     def _deploy_held(ws):
-        # estate.state.load_flat's flat view (the document's run section).
         try:
             return estate.load_flat(ws).get("paused_after_phase")
-        except Exception:      # a tracker poll must never kill the run it observes
+        except Exception:
             return None
 
     def _stage(self, run_id, stage, index=None, total=None):
@@ -1707,7 +1408,6 @@ class RunManager:
 
     @staticmethod
     def _deploy_phase(ws):
-        # The estate document's run.last_phase.
         try:
             return int(estate.load_flat(ws).get("last_phase") or 0)
         except (TypeError, ValueError):

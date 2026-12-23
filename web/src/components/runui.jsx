@@ -1,6 +1,3 @@
-// Run-facing primitives shared by the Live and Runs pages and the deploy panel: state
-// pills, the stage progress strip, offset-polled log views, the event list, the artifacts
-// tree, and the two submit forms (new run / reset a box).
 import { useEffect, useRef, useState } from 'react'
 import { api, streamRunEvents } from '../api'
 import { rangeActionBody } from '../rangeModel'
@@ -19,8 +16,6 @@ export const ACTION_LABEL = {
 }
 export const RUN_ACTIONS = Object.keys(ACTION_LABEL)
 
-// The eight deploy phases (create-competition.py) and the eight scrim stages
-// (run-agent-scrim.py), in order.
 export const DEPLOY_STAGES = ['Cleanup', 'Engine template', 'Prepare engine', 'Golden set', 'Firewall', 'Repair sweep', 'Domains/final', 'Seed']
 export const SCRIM_STAGES = ['author', 'deploy', 'verify', 'blues', 'red', 'event', 'capture', 'teardown']
 
@@ -38,11 +33,6 @@ export const stagesFor = (action) =>
 
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
 
-// What the Stage column should say for a run record alone (no events). The runner stamps
-// single-step actions with one stage of their own, but the store's `stage` string can carry
-// the workspace's deploy phases — a 6-second Destroy then reads "phase 8/8 seed", which is
-// nonsense. Single-step actions show their step only while in flight; deploy-family actions
-// show the phase string prettified ("6/8 · Repair sweep").
 const SINGLE_STEP = { verify: 'Verify', destroy: 'Teardown', redeploy: 'Redeploy',
                       start: 'Competition start', freeze: 'Competition freeze',
                       resume: 'Competition resume', end: 'Competition end',
@@ -54,9 +44,6 @@ export function stageLabel(run) {
   return prettyStage(run?.stage)
 }
 
-// A card-sized progress summary from the run record alone (no stage events): where
-// in its stages the run is. The board's deploy records carry "phase 4/8" as the
-// stage string, so when the name match fails the fraction is parsed directly.
 export function stageProgress(run) {
   const { stages, current, total, idx } = currentStep(run?.action, run?.stage, run?.state, [])
   let index = idx
@@ -69,10 +56,6 @@ export function stageProgress(run) {
   return { total: count, idx: index, label: prettyStage(current) || SINGLE_STEP[run?.action] || '' }
 }
 
-// ── state pill ─────────────────────────────────────────────────────────────────────────────
-
-// In-flight is the accent (with a pulse); a finished run is neutral, so a board of finished
-// cards does not read as a wall of "go" colour next to the one thing still moving.
 const STATE_CLS = {
   queued: 'bg-sunken text-muted',
   running: 'bg-accent-soft text-accent',
@@ -94,12 +77,6 @@ export function StatePill({ state }) {
   )
 }
 
-// ── run failure ───────────────────────────────────────────────────────────────────────────
-
-// The error a run died with is an operator's evidence, not a footnote. The table used to
-// paint it as a 12px red caption clamped to two lines, hiding the rest behind a tooltip;
-// this pulls the exception class out as a label and gives the message reading size, with
-// the full text one disclosure away. Short errors stay compact and get no disclosure.
 export function splitRunError(error) {
   const text = String(error ?? '').trim()
   const match = text.match(/^([A-Za-z][\w.]*(?:Error|Exception)):\s*([\s\S]*)$/)
@@ -144,9 +121,6 @@ export function RunError({ error, className = '' }) {
   )
 }
 
-// ── run actions: submit a follow-up run, teardown, cancel ──────────────────────────────────
-
-// Inventory is authoritative; synthetic runs may carry an explicit workspace themselves.
 function actionRange(run, range) {
   return {
     ...range,
@@ -157,14 +131,11 @@ function actionRange(run, range) {
   }
 }
 
-// Existing callers can omit range; range pages should pass the resolved inventory range.
 export function useRunActions(run, onChanged, range) {
   const toast = useToast()
   const ask = useConfirm()
   const busy = useRef(false)
   const submit = async (body) => {
-    // A double-click submitted two verifies (or two redeploys) before the first response
-    // landed; the second click is the same click.
     if (busy.current) return undefined
     busy.current = true
     try {
@@ -207,19 +178,12 @@ export function useRunActions(run, onChanged, range) {
   const resume = async () => {
     try { await api.resumeRun(run.id); toast('Resume requested'); onChanged() } catch (e) { toast(e.message, 'error') }
   }
-  // A held run's process is alive, so Cancel stays offered; only a moving deploy can be asked
-  // to hold at a boundary.
   const live = !!run && ['running', 'queued', 'pausing', 'paused'].includes(run.state)
   const held = !!run && (run.state === 'pausing' || run.state === 'paused')
   const canPause = !!run && run.action === 'deploy' && (run.state === 'running' || run.state === 'queued')
   return { submit, destroy, cancel, pause, resume, live, held, canPause }
 }
 
-// ── stage progress strip ───────────────────────────────────────────────────────────────────
-
-// Seconds spent per step: consecutive stage events bound each step, and the last runs to the
-// run's end (or now). Keyed by index when the event carries one, else by normalized name —
-// records written before the runner stamped index/total only have the name.
 function stageDurations(stageEvents, endedAt) {
   const out = {}
   stageEvents.forEach((ev, i) => {
@@ -234,18 +198,8 @@ function stageDurations(stageEvents, endedAt) {
   return out
 }
 
-// Which step the run is on. The index the runner stamps on the stage event is authoritative;
-// matching stage names is the fallback for older records. A started single-step action is in
-// its one step by definition — without that a failed teardown drew an all-grey "no progress"
-// bar, because a destroy's stage string never matched "Teardown" (2026-10-14).
 function currentStep(action, stage, state, stageEvents) {
   const stages = stagesFor(action)
-  // The events are the wire truth: the runner stamps one per phase transition, while the
-  // record's `stage` string only moves when the store write lands. The chip sat at
-  // "1/8 · Cleanup" for twelve minutes beside a log in phases 2-3 because the record won
-  // (2026-11-06 audit). With events present they decide `current` — but only events the
-  // step list can place (an indexed or name-matching one); an unplaceable note must not
-  // reset a chip the record already knows how to draw.
   const placeable = [...stageEvents].reverse().find((e) => Number.isFinite(e.index)
     || (e.stage && stages.some((s) => norm(s) === norm(e.stage)
       || norm(e.stage).includes(norm(s)) || norm(s).includes(norm(e.stage)))))
@@ -263,16 +217,12 @@ function currentStep(action, stage, state, stageEvents) {
 }
 
 export function StageStrip({ action, stage, state, endedAt, stageEvents = [] }) {
-  // Only a live run's elapsed moves; a finished strip is static, so a board of finished cards
-  // must not re-render every second.
   useTick(state === 'running' || state === 'queued' ? 1000 : 60000)
   const [open, setOpen] = useState(false)
   const { stages, current, total, idx } = currentStep(action, stage, state, stageEvents)
   const durs = stageDurations(stageEvents, endedAt)
   const succeeded = state === 'succeeded'
   const failed = state === 'failed' || state === 'cancelled'
-  // The runner records the last COMPLETED step, so a failure is the one after it (or the
-  // first step when nothing completed).
   const failIdx = failed && total ? Math.min(idx + 1, total - 1) : -1
   const startMs = toMs(stageEvents[0]?.ts)
   const elapsed = startMs ? ((endedAt ? toMs(endedAt) : Date.now()) - startMs) / 1000 : null
@@ -283,8 +233,6 @@ export function StageStrip({ action, stage, state, endedAt, stageEvents = [] }) 
     return i === idx ? 'cur' : idx >= 0 && i < idx ? 'done' : 'todo'
   }
 
-  // A finished run collapses to its summary bar: the steps are history, and every finished
-  // card on a board then has the same height.
   if ((succeeded || failed) && !open) {
     const label = failed
       ? `failed at ${stages[failIdx] || prettyStage(current) || 'the last step'}`
@@ -306,7 +254,6 @@ export function StageStrip({ action, stage, state, endedAt, stageEvents = [] }) 
 
   return (
     <div>
-      {/* Eight stages don't fit one row of a half-width card — wrap to a 2x4 grid. */}
       <div className={stages.length > 4 ? 'grid grid-cols-4 gap-x-1 gap-y-2' : 'flex items-stretch gap-1'}>
         {stages.map((s, i) => {
           const st = stepState(i)
@@ -343,8 +290,6 @@ export function StageStrip({ action, stage, state, endedAt, stageEvents = [] }) 
   )
 }
 
-// Vertical stage stepper + folded lifecycle milestones + compact run metadata for the
-// Range Activity left rail. Replaces the duplicated horizontal StageStrip + Event timeline.
 export function StageRail({ run, events = [], phaseLines = {}, onJumpPhase }) {
   useTick(run?.state === 'running' || run?.state === 'queued' ? 1000 : 60000)
   const stageEvents = events.filter((e) => e.kind === 'stage')
@@ -365,8 +310,6 @@ export function StageRail({ run, events = [], phaseLines = {}, onJumpPhase }) {
     const a = toMs(startTs), b = toMs(ts)
     return a && b && b >= a ? `+${fmtDur((b - a) / 1000)}` : ''
   }
-  // On multi-stage ops, filter out redundant queued/running lifecycle pings and keep only
-  // notable operator/system milestones (pause, resume, cancel, auto-reclaim, orphan, etc.).
   const milestones = events.filter((ev) => {
     if (ev.kind === 'stage') return false
     if (!multi) return true
@@ -481,8 +424,6 @@ export function StageRail({ run, events = [], phaseLines = {}, onJumpPhase }) {
   )
 }
 
-// ── log: offset polling of /runs/{id}/log ─────────────────────────────────────────────────
-
 export function useRunLog(runId) {
   const [log, setLog] = useState({ text: '', running: true, returncode: null })
   useEffect(() => {
@@ -496,7 +437,7 @@ export function useRunLog(runId) {
         offset = r.offset
         setLog((l) => ({ text: l.text + (r.text || ''), running: !!r.running, returncode: r.returncode }))
         if (!r.running && !r.text) return
-      } catch { /* server restarted; keep polling */ }
+      } catch {}
       if (!stop) timer = setTimeout(tick, 1500)
     }
     tick()
@@ -505,9 +446,6 @@ export function useRunLog(runId) {
   return log
 }
 
-// The shared log view lives in logtex.jsx (ANSI parsing, repeat folding, search, exact phase
-// jumps); the drawer and the run page's Output panel both render through it. `focus` is an
-// optional jump target from the diagnosis panel: {line} (1-based), identity-re-triggered.
 export function LogView({ log, height = '60vh', showPhases = false, focus = null }) {
   return <LogViewImpl log={log} height={height} showPhases={showPhases} focus={focus} />
 }
@@ -520,26 +458,21 @@ export function RunLogModal({ open, onClose, title, log }) {
   )
 }
 
-// Small always-following tail for run cards.
 export function LogTail({ text, height = '8rem' }) {
   const pre = useRef()
   useEffect(() => { if (pre.current) pre.current.scrollTop = pre.current.scrollHeight }, [text])
   return <pre ref={pre} style={{ height }} className="overflow-auto overscroll-contain rounded-xl border border-line bg-sunken/70 p-3 font-mono text-[11px] leading-relaxed text-fg">{stripEsc(text) || ' '}</pre>
 }
 
-// ── live events: SSE with an offset-polling fallback ───────────────────────────────────────
-
 export function useRunEvents(runId, onEvent, enabled = true) {
-  const [updated, setUpdated] = useState(null) // ms timestamp of the last event or keepalive
-  const [live, setLive] = useState(false) // an SSE stream is currently open
+  const [updated, setUpdated] = useState(null)
+  const [live, setLive] = useState(false)
   const cb = useRef(onEvent)
   cb.current = onEvent
   useEffect(() => {
     setUpdated(null); setLive(false)
     if (!runId || !enabled) return
     let stop = false, ctrl, timer, wake, polling
-    // SSE is live-only: its `since` parameter is not a durable replay cursor. Keep the
-    // cursor advanced ONLY by /events responses, even when a newer SSE event arrives.
     let cursor = 0
     const seen = new Set()
     const take = (ev) => {
@@ -562,7 +495,7 @@ export function useRunEvents(runId, onEvent, enabled = true) {
           r.events?.forEach(take)
           cursor = Math.max(cursor, Number(r.next) || 0)
           setUpdated(Date.now())
-        } catch { /* transient; retain the durable cursor for the next recovery */ }
+        } catch {}
       })().finally(() => { polling = null })
       return polling
     }
@@ -570,8 +503,6 @@ export function useRunEvents(runId, onEvent, enabled = true) {
       while (!stop) {
         ctrl = new AbortController()
         try {
-          // Open before recovering, and keep polling while connected to cover the
-          // subscribe/replay race and a silently lost push. take() deduplicates both.
           const stream = streamRunEvents(runId, (ev) => {
             if (!stop) setLive(true)
             take(ev)
@@ -581,7 +512,7 @@ export function useRunEvents(runId, onEvent, enabled = true) {
           })
           void poll()
           await stream
-        } catch { /* stream refused or dropped; recover from the durable endpoint */ }
+        } catch {}
         if (stop) return
         setLive(false)
         await poll()
@@ -600,9 +531,6 @@ export function useRunEvents(runId, onEvent, enabled = true) {
   return { updated, live }
 }
 
-// ── events + artifacts ─────────────────────────────────────────────────────────────────────
-
-// Current events flatten payload fields at the top level; accept old nested records too.
 export function eventText(ev) {
   const data = ev?.data
   const fields = { ...(data && typeof data === 'object' ? data : {}), ...ev }
@@ -638,8 +566,6 @@ export function EventList({ events }) {
   )
 }
 
-// The artifacts endpoint returns an evidence tree; accept the plausible shapes and
-// flatten to rows. Leaf fields beyond path/size are surfaced as a title tooltip.
 function flattenArtifacts(node, prefix = '', out = []) {
   if (!node) return out
   if (Array.isArray(node)) { node.forEach((n) => flattenArtifacts(n, prefix, out)); return out }
@@ -655,10 +581,8 @@ function flattenArtifacts(node, prefix = '', out = []) {
 export function ArtifactsList({ runId }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState(null)
-  const [preview, setPreview] = useState(null) // {path, name}
+  const [preview, setPreview] = useState(null)
   useEffect(() => {
-    // Switching runs while a slow artifact fetch is in flight used to paint the previous
-    // run's list under the new run's header.
     let active = true
     setRows(null); setErr(null)
     api.runArtifacts(runId)
@@ -669,8 +593,6 @@ export function ArtifactsList({ runId }) {
   if (err) return <ErrorBanner error={err} />
   if (!rows) return <Spinner />
   if (!rows.length) return <p className="text-xs text-faint">No artifacts collected yet.</p>
-  // The API needs the bearer header, so a plain href cannot do it. A row click opens the
-  // file in-app; the trailing icon downloads it without leaving the page.
   const grab = async (path) => {
     try {
       const blob = await api.runArtifactFile(runId, path)
@@ -704,17 +626,13 @@ export function ArtifactsList({ runId }) {
   )
 }
 
-// An artifact/evidence file opened in-app. Markdown renders, JSON pretty-prints, everything
-// else shows as text — a 200-file evidence tree is useless if the report itself can't be
-// read. Oversized files fall back to download; binary types go straight to download.
 const TEXTY = /\.(md|json|jsonl|txt|log|env|py|ya?ml|conf|ini|toml)$/i
 
 export function ArtifactPreview({ runId, file, onClose, onDownload }) {
-  const [state, setState] = useState(null) // {kind: 'md'|'json'|'text', text} | {kind: 'binary'}
+  const [state, setState] = useState(null)
   const [err, setErr] = useState(null)
   const name = file?.path?.split('/').pop() || ''
   useEffect(() => {
-    // Same selection race as the list: a slow file must not render over the one picked next.
     let active = true
     setState(null); setErr(null)
     if (!file) return () => { active = false }
@@ -731,7 +649,7 @@ export function ArtifactPreview({ runId, file, onClose, onDownload }) {
       } catch (e) { if (active) setErr(e) }
     })()
     return () => { active = false }
-  }, [file, runId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [file, runId])
   return (
     <Modal wide open={!!file} onClose={onClose} title={name}>
       <ErrorBanner error={err} />
@@ -763,9 +681,6 @@ export function ArtifactPreview({ runId, file, onClose, onDownload }) {
   )
 }
 
-// "Reset a box…" — redeploy action with box/team/mode fields. Box and team are pickers, not
-// free text: the driver's --boxes/--teams take comma lists ("2" or "team2,team3"), and a
-// typo used to silently widen a per-box reset to every team on the range.
 export const REDEPLOY_MODES = ['reset', 'rebuild', 'rollback-ready', 'rollback-base', 'reconfigure', 'resync', 'engine-recovery']
 
 const MODE_HINT = {
@@ -778,7 +693,6 @@ const MODE_HINT = {
   'engine-recovery': 'Recover the scoring engine VM, not a team box.',
 }
 
-// One team chip per deployed team; with no inventory, plain numbers from the run's params.
 function teamChoices(run, inventoryTeams) {
   if (inventoryTeams?.length) return inventoryTeams.map((t) => ({ value: t.identifier || t.key, label: t.key }))
   const n = Number(run?.params?.teams) || 0
@@ -804,9 +718,7 @@ export function ResetBoxModal({ open, onClose, run, range, initial = {}, teams, 
       .then((c) => { if (active) setBoxes(c.boxes || []) })
       .catch((e) => { if (active) setErr(e) })
     return () => { active = false }
-  }, [open, compId]) // eslint-disable-line react-hooks/exhaustive-deps
-  // engine-recovery recovers the engine VM, not a team box: it cannot be combined with a
-  // team/box target (the per-team recovery menu excludes it for the same reason).
+  }, [open, compId])
   useEffect(() => {
     if (open && (form.team || form.box) && form.mode === 'engine-recovery') {
       setForm((f) => ({ ...f, mode: 'reset' }))
@@ -822,7 +734,6 @@ export function ResetBoxModal({ open, onClose, run, range, initial = {}, teams, 
   const picked = (k) => (form[k] ? form[k].split(',').filter(Boolean) : [])
   const submit = async (e) => {
     e.preventDefault()
-    // The range can start deploying/tearing down (or retire) while this modal is open.
     if (disabled) { setErr(new Error('This range is busy or retired; close this and try again once it settles.')); return }
     if (busy.current) return
     busy.current = true; setSubmitting(true)

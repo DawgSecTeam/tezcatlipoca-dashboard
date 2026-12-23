@@ -17,7 +17,6 @@ from dashboard import config, nodes
 from dashboard.runner import RunManager
 from dashboard.store import Store
 
-
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     """An empty data dir and NO tokens/dev flag: the fail-closed default of F-066."""
@@ -27,18 +26,13 @@ def _isolated(tmp_path, monkeypatch):
     nodes._health.clear()
     return tmp_path
 
-
 def _app():
     from dashboard.app import create_app
     return create_app()
 
-
-# ── F-066: auth fails closed ───────────────────────────────────────────────────────────
-
 def test_an_empty_token_set_refuses_to_start():
     with pytest.raises(RuntimeError, match="TEZ_DASHBOARD_TOKENS"):
         _app()
-
 
 def test_malformed_token_pairs_are_a_startup_error(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED", "1")
@@ -47,13 +41,11 @@ def test_malformed_token_pairs_are_a_startup_error(monkeypatch):
         with pytest.raises(ValueError, match="malformed"):
             _app()
 
-
 def test_the_dev_flag_explicitly_allows_an_unauthenticated_instance(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED", "1")
     http = TestClient(_app())
     assert http.get("/api/health").status_code == 200
     assert http.get("/api/runs").status_code == 200
-
 
 def test_configured_tokens_gate_the_api_and_leave_health_open(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_TOKENS", "lead=sekrit,worker=other")
@@ -64,9 +56,6 @@ def test_configured_tokens_gate_the_api_and_leave_health_open(monkeypatch):
                     headers={"Authorization": "Bearer sekrit"}).status_code == 200
     assert http.get("/api/runs",
                     headers={"Authorization": "Bearer nope"}).status_code == 401
-
-
-# ── F-067: attributed runs + validated engine ref ──────────────────────────────────────
 
 @pytest.fixture()
 def submit_app(monkeypatch):
@@ -80,19 +69,15 @@ def submit_app(monkeypatch):
     monkeypatch.setattr(RunManager, "submit", fake_submit)
     return TestClient(_app()), captured
 
-
 def _submit(http, **body):
     body.setdefault("comp_id", "c")
     body.setdefault("action", "deploy")
     return http.post("/api/runs", headers={"Authorization": "Bearer sekrit"}, json=body)
 
-
 def test_a_submitted_run_records_the_authenticated_client(submit_app):
     http, captured = submit_app
-    # a caller-supplied params.submitted_by must not override the authenticated name
     assert _submit(http, params={"submitted_by": "spoofed"}).status_code == 200
     assert captured["params"]["submitted_by"] == "lead"
-
 
 def test_successful_auth_is_logged_with_the_client_name(submit_app, caplog):
     http, _ = submit_app
@@ -100,7 +85,6 @@ def test_successful_auth_is_logged_with_the_client_name(submit_app, caplog):
         assert http.get("/api/runs",
                         headers={"Authorization": "Bearer sekrit"}).status_code == 200
     assert any("authorized" in rec.message and "lead" in rec.message for rec in caplog.records)
-
 
 def test_a_shell_shaped_engine_ref_never_reaches_the_runner(submit_app):
     http, captured = submit_app
@@ -111,11 +95,7 @@ def test_a_shell_shaped_engine_ref_never_reaches_the_runner(submit_app):
     ok = _submit(http, engine_ref="fix/branch-1.2")
     assert ok.status_code == 200, ok.text
     assert captured["engine_ref"] == "fix/branch-1.2"
-    # an empty ref keeps meaning "the service's pinned default"
     assert _submit(http, engine_ref="").status_code == 200
-
-
-# ── F-071: retire needs a liveness proof ───────────────────────────────────────────────
 
 @pytest.fixture()
 def live_range(monkeypatch):
@@ -134,7 +114,6 @@ def live_range(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED", "1")
     return TestClient(create_app()), ws
 
-
 def test_retiring_a_live_range_without_force_is_refused(live_range):
     http, ws = live_range
     r = http.post("/api/ranges/retire", json={"range": str(ws)})
@@ -142,7 +121,6 @@ def test_retiring_a_live_range_without_force_is_refused(live_range):
     assert "live infrastructure" in r.json()["detail"]
     row = http.get("/api/ranges").json()[0]
     assert row["state"] == "live" and row["live"] is True
-
 
 def test_a_forced_retire_is_logged_and_shows_the_conflict(live_range, caplog):
     http, ws = live_range
@@ -153,9 +131,8 @@ def test_a_forced_retire_is_logged_and_shows_the_conflict(live_range, caplog):
     assert r.json()["retired_but_live"] is True
     row = http.get("/api/ranges").json()[0]
     assert row["state"] == "retired"
-    assert row["retired_but_live"] is True  # not silently retired: the VMs still record
+    assert row["retired_but_live"] is True
     assert any("force" in rec.message for rec in caplog.records)
-
 
 def test_retiring_a_range_with_nothing_recorded_needs_no_force(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_ALLOW_UNAUTHENTICATED", "1")
@@ -175,9 +152,6 @@ def test_retiring_a_range_with_nothing_recorded_needs_no_force(monkeypatch):
     assert r.json()["state"] == "retired"
     assert r.json()["retired_but_live"] is False
 
-
-# ── F-072: transport config + node health surface ─────────────────────────────────────
-
 def test_tls_is_off_unless_both_files_are_configured(monkeypatch):
     monkeypatch.delenv("TEZ_DASHBOARD_TLS_CERT", raising=False)
     monkeypatch.delenv("TEZ_DASHBOARD_TLS_KEY", raising=False)
@@ -188,7 +162,6 @@ def test_tls_is_off_unless_both_files_are_configured(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_TLS_KEY", "/etc/ssl/dashboard.key")
     assert config.tls_files() == {"ssl_certfile": "/etc/ssl/dashboard.crt",
                                   "ssl_keyfile": "/etc/ssl/dashboard.key"}
-
 
 def test_health_surfaces_the_recorded_node_probe(monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_TOKENS", "lead=sekrit")

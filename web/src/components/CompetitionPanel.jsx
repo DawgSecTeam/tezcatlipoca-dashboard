@@ -1,5 +1,3 @@
-// Range-scoped competition lifecycle and access. A parent may supply the polled view;
-// legacy callers can continue passing rangeKey alone and this panel owns polling.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
@@ -18,7 +16,6 @@ const STATE_TEXT = {
 const LINK_TEXT = { admin: 'Admin', announcements: 'Announcements', injects: 'Injects', portal: 'Team portal', scoreboard: 'Scoreboard' }
 const ACTION_TEXT = { start: 'Start', freeze: 'Pause', resume: 'Resume', end: 'End' }
 
-// Revealable credential chip, shared with the range page's command bar.
 export function Cred({ user, password, label }) {
   const [revealed, setRevealed] = useState(false)
   const toast = useToast()
@@ -39,15 +36,11 @@ export function Cred({ user, password, label }) {
   )
 }
 
-// Keying the body prevents credentials, pending results or stale responses from a previous
-// workspace appearing after navigation. Controlled view=null explicitly means no data yet.
 export default function CompetitionPanel(props) {
   if (props.show === false || !props.rangeKey) return null
   return <CompetitionBody key={props.rangeKey} {...props} />
 }
 
-// section: 'all' (default), 'lifecycle' (state + start/pause/end) or 'access' (links +
-// logins). A range page renders the two separately from one controlled view.
 function CompetitionBody({ rangeKey, rangeId, compId, engineRef, onSubmitted, disabled = false, section = 'all',
   view: suppliedView, loading: suppliedLoading, error: suppliedError, onRefresh, recorded }) {
   const controlled = suppliedView !== undefined
@@ -89,15 +82,11 @@ function CompetitionBody({ rangeKey, rangeId, compId, engineRef, onSubmitted, di
     return () => { stopped = true; clearTimeout(timer); poll.current = null }
   }, [controlled, rangeKey])
   const rawView = controlled ? suppliedView : polledView
-  // Reject a stale controlled payload for a different workspace rather than exposing its
-  // credentials or accidentally enabling actions against the newly selected workspace.
   const mismatched = !!rawView?.range && rawView.range !== rangeKey
   const view = mismatched ? null : rawView
   const error = mismatched ? new Error('Competition data belongs to another workspace. Refresh this range.') : suppliedError || pollError || refreshError
   const loading = suppliedLoading ?? pollLoading
   useEffect(() => {
-    // Legacy callers supply neither compId nor engineRef. Resolve the originating ref from
-    // this exact workspace's range record; never use a competing range's latest operation.
     if ((compId || view?.comp_id) && (engineRef || view?.engine_ref)) return undefined
     let stopped = false
     api.ranges().then((records) => {
@@ -106,7 +95,7 @@ function CompetitionBody({ rangeKey, rangeId, compId, engineRef, onSubmitted, di
       const origin = (range.runs || []).find((run) => run.id === range.deploy_run_id)
         || (range.runs || []).find((run) => run.action === 'deploy' || run.action === 'scrim')
       setIdentity({ comp_id: range.comp_id, engine_ref: range.engine_ref || origin?.engine_ref, state: range.state })
-    }).catch(() => { /* Missing identity is explained beside the disabled actions. */ })
+    }).catch(() => {})
     return () => { stopped = true }
   }, [rangeKey, compId, engineRef, view?.comp_id, view?.engine_ref])
   const actionCompId = compId || view?.comp_id || identity?.comp_id
@@ -114,17 +103,8 @@ function CompetitionBody({ rangeKey, rangeId, compId, engineRef, onSubmitted, di
   const identityMismatch = !!compId && !!view?.comp_id && compId !== view.comp_id
   const rangeState = view?.range_state || identity?.state
   const retired = rangeState === 'retired'
-  // Scoring a range whose infrastructure is gone (or was never torn down cleanly) is not a
-  // lifecycle step: the engine may answer from a leftover VM while its range is being
-  // reclaimed. Start/Pause/Resume/End belong to a range that is actually there.
   const torn = retired || ['failed', 'teardown_failed'].includes(rangeState)
-  // A deploy's engine can answer /api/engine before the range is finished (teams seeded,
-  // portal up): the server reports `deploying` so a start is never offered against a
-  // half-built range. `state === 'deploying'` keeps older payloads honest too.
   const deploying = !!view?.deploying || view?.state === 'deploying'
-  // Any non-scrim operation in flight means the range is still moving: the engine may answer,
-  // but the workspace is mid-write (a verify reads it, a reset rewrites it, a start changes
-  // the clock). Withhold the lifecycle controls rather than offer one the queue refuses.
   const settled = view?.settled !== false
   const operating = deploying || !settled
   const missingIdentity = !actionCompId || !actionEngineRef || identityMismatch
@@ -173,12 +153,8 @@ function CompetitionBody({ rangeKey, rangeId, compId, engineRef, onSubmitted, di
   const operationHref = (run) => rangeId
     ? `/ranges/${rangeId}/activity?operation=${encodeURIComponent(run.id || run.run_id)}`
     : `/c/${encodeURIComponent(run.comp_id || actionCompId)}/runs/${encodeURIComponent(run.id || run.run_id)}`
-  // A recorded engine address is not a reachable engine: links built from it time out while
-  // the panel says the engine is not answering. The portal may live elsewhere, so it stays.
   const links = Object.entries(view?.links || {})
     .filter(([name]) => name === 'portal' || view?.reachable !== false)
-  // Passwords from a workspace that records no VM are history, not credentials for a machine
-  // that exists; do not offer Reveal/Copy for them.
   const noEngine = recorded === false
   const creds = noEngine ? []
     : [view?.creds?.admin && ['admin', view.creds.admin], view?.creds?.inject && ['inject', view.creds.inject]].filter(Boolean)

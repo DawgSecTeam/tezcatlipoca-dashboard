@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dashboard import runner as runner_mod
 
-
 class _Store:
     def __init__(self, runs):
         self._runs = runs
@@ -30,9 +29,8 @@ class _Store:
     def update_run(self, *a, **k):
         pass
 
-
 class _Runner(runner_mod.RunManager):
-    def __init__(self, store):  # no real db/bus
+    def __init__(self, store):
         self.store = store
         self._procs = {}
         self._lock = threading.Lock()
@@ -40,7 +38,6 @@ class _Runner(runner_mod.RunManager):
 
     def _emit(self, run_id, kind, data=None):
         self.emitted.append((run_id, kind, data))
-
 
 def test_a_destroy_cancels_the_live_run_on_its_workspace(tmp_path):
     comp_dir = str(tmp_path / "comp")
@@ -55,7 +52,6 @@ def test_a_destroy_cancels_the_live_run_on_its_workspace(tmp_path):
     proc.wait(timeout=10)
     assert proc.poll() is not None
 
-
 def test_a_destroy_leaves_another_workspace_alone(tmp_path):
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
                             start_new_session=True)
@@ -67,7 +63,6 @@ def test_a_destroy_leaves_another_workspace_alone(tmp_path):
     assert runner.emitted == []
     assert proc.poll() is None
     os.killpg(proc.pid, signal.SIGTERM)
-
 
 def test_a_destroy_cancels_a_deploy_that_has_not_spawned_its_driver(tmp_path):
     """A queued/provisioning deploy has no Popen yet; the cancel is recorded for _run."""

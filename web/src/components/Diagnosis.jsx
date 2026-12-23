@@ -1,7 +1,3 @@
-// A run's triage answer, rendered as a panel: the sentence that says what broke, the log
-// line it is based on, and what to do next. The verdict is computed server-side from local
-// facts (dashboard/diagnose.py), so this panel is instant and reproducible — no model, no
-// polling, and the same JSON over MCP when an agent asks the same question.
 import { Card } from './ui'
 import { Icon, agoMs, fmtDur } from './kit'
 
@@ -15,8 +11,6 @@ const TONE = {
 const SOURCE_LABEL = { 'run-log': 'run log', 'run-summary': 'runner summary',
   'run-record': 'run record', event: 'event' }
 
-// One finding: what (title), why (detail) and the next move (advice). The primary finding
-// repeats the headline on purpose — the panel is also read one finding at a time.
 function Finding({ finding, onFocusLine }) {
   const tone = TONE[finding.severity] || TONE.info
   const quote = finding.evidence?.find((e) => e.quote)

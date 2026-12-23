@@ -24,21 +24,14 @@ from pathlib import Path
 
 from dashboard import estate, ranges
 
-# How much of a run log a diagnosis reads. The cause is at the end (a driver prints its
-# failure last), and reading a whole deploy log is how a triage call turns into a megabyte.
 TAIL_BYTES = int(os.environ.get("TEZ_DIAGNOSE_TAIL_BYTES", "200000"))
 
-# A run whose log and stage events have not moved for this long is worth flagging while it
-# is still `running` — a hung Proxmox or ssh call is otherwise invisible until it times out.
 STALL_SECONDS = float(os.environ.get("TEZ_DIAGNOSE_STALL_SECONDS", "600"))
 
-# A queued run is a worker thread that started immediately and then provisioned; sitting in
-# `queued` this long means the worktree fetch/provision is hanging, not that the queue is deep.
 QUEUE_WARN_SECONDS = float(os.environ.get("TEZ_DIAGNOSE_QUEUE_SECONDS", "180"))
 
 QUOTE_MAX = 300
 
-# Line counts for a log's prefix, extended across polls (see _lines_before).
 _LINE_CACHE = {}
 _LINE_LOCK = threading.Lock()
 
@@ -53,21 +46,12 @@ _ACTION_LABELS = {
 _STATE_WORDS = {"failed": "failed", "succeeded": "succeeded", "cancelled": "was cancelled",
                 "running": "running", "queued": "queued", "pausing": "held", "paused": "held"}
 
-# ── redaction ────────────────────────────────────────────────────────────────────────────
-# Best-effort: the goal is that the one line quoted back cannot carry a credential. Every
-# pattern keeps the key so the line still reads ("token=<redacted>"), and the quote is capped.
-# The value patterns match ANY length (a 7-character password is still a password — the old
-# {8,} minimum left short credentials quoted verbatim, finding 226); the key-name requirement
-# (token|password|secret|api key|private key in the key) is what keeps prose from matching.
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?")
 
 _REDACTIONS = (
     (re.compile(r"(?i)(\bBearer\s+)[\w.~+/=-]+"), r"\1<redacted>"),
     (re.compile(r"(?i)\b([\w-]*(?:token|password|passwd|secret|api[_-]?key|private[_-]?key)"
                 r"[\w-]*)(['\"]?\s*[=:]\s*)(['\"]?)([^\s'\"]+)\3"), r"\1\2\3<redacted>\3"),
-    # Space-separated CLI form: `--api-token secret` (the `=` form is caught above).
-    # Exact flag names only — a substring match would false-positive on `--token-count 5`.
-    # Mirrors events._CREDENTIAL_FLAGS. No \b before `--`: `-` is a non-word char.
     (re.compile(r"(?i)(--(?:api-token|password|token|secret|api-key|passwd)\s+)([^\s]+)"),
      r"\1<redacted>"),
     (re.compile(r"(?i)\b(PVEAPIToken=)[^\s,;]+"), r"\1<redacted>"),
@@ -75,7 +59,6 @@ _REDACTIONS = (
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
      "<redacted>"),
 )
-
 
 def redact(text):
     """Strip ANSI and credential-shaped values from a log line, and cap its length."""
@@ -88,15 +71,12 @@ def redact(text):
         out = out[: QUOTE_MAX - 1].rstrip() + "…"
     return out
 
-
-# ── the run log ─────────────────────────────────────────────────────────────────────────
 _STRONG = re.compile(r"\b(?:[A-Z][A-Za-z0-9_]*(?:Error|Exception|Failure)|Traceback)\b")
 _WEAK = re.compile(r"(?i)\b(?:refused|denied|timed out|timeout|not found|no such|no space|"
                    r"unreachable|failed|fatal|critical|interrupted|killed)\b")
 _NOISE = re.compile(r"(?i)(urllib3\.exceptions|InsecureRequestWarning|DeprecationWarning|"
                     r"^\s*warnings\.warn\()")
 _SUMMARY = re.compile(r"^\[dashboard\]\s+(.+)$")
-
 
 def _log_tail(run, limit=TAIL_BYTES):
     """(text, from_offset, size, from_line) — the log's last whole lines and where they start.
@@ -124,7 +104,6 @@ def _log_tail(run, limit=TAIL_BYTES):
     except OSError:
         return "", 0, 0, 1
 
-
 def _lines_before(path, end, chunk=1 << 20):
     """Newlines strictly before byte `end`: how many lines precede a tail.
 
@@ -151,11 +130,10 @@ def _lines_before(path, end, chunk=1 << 20):
                     break
                 count += data.count(b"\n")
                 read += len(data)
-        if len(_LINE_CACHE) > 256:  # a long-lived service sees many runs; bound the map
+        if len(_LINE_CACHE) > 256:
             _LINE_CACHE.clear()
         _LINE_CACHE[key] = (read, count)
     return count
-
 
 def _numbered(text, base=0, first_line=1):
     """(line_no, byte_offset, raw) for each line, with file-absolute numbers and offsets."""
@@ -164,7 +142,6 @@ def _numbered(text, base=0, first_line=1):
         rows.append((n, offset, raw))
         offset += len(raw.encode("utf-8", "replace")) + 1
     return rows
-
 
 def find_cause(text, base=0, first_line=1):
     """The line that says what broke: the last error-shaped line before the runner's summary.
@@ -196,11 +173,6 @@ def find_cause(text, base=0, first_line=1):
             weak = {"source": "run-log", "line": n, "offset": offset, "quote": quote}
     return weak or summary
 
-
-# ── rules ───────────────────────────────────────────────────────────────────────────────
-# Each rule is a signature an operator would recognise from the driver's own output. They
-# are ordered most-specific first: "connection refused" must reach the network rule before
-# the preflight rule's broader "refused" can claim it.
 _RULES = (
     {"code": "missing_dependency", "severity": "error",
      "title": "A Python dependency is missing in the service venv",
@@ -288,23 +260,14 @@ _RULES = (
                "before retrying; the engine's reachability is the first thing to confirm."},
 )
 
-
 def _match_rule(haystack):
     for rule in _RULES:
         if rule["match"].search(haystack):
             return rule
     return None
 
-
-# ── preflight collisions: who owns the contested resource ──────────────────────────────
-# The engine's preflight refusal names the collided vmids/bridges but never their owner,
-# and its advice ("sync templates, free capacity, or raise max_teams/weight") is plain
-# wrong when the holder is one of THIS dashboard's own ranges — that operator can simply
-# open or destroy the range (2026-11-06 audit: a vmid collision cost a 13-minute failed
-# deploy whose diagnosis sent the operator to Proxmox instead of the other range's page).
 _COLLISION_VMID = re.compile(r"(?i)\bvmids?[^:;\n]*collis\w*\s*[:=]\s*([^\n;]+)")
 _COLLISION_BRIDGE = re.compile(r"(?i)\bbridges?[^:;\n]*collis\w*\s*[:=]\s*([^\n;]+)")
-
 
 def _collision_values(haystack, pattern, keep):
     """The resource names a `vmid/bridge collisions: [a, b]` clause lists.
@@ -323,7 +286,6 @@ def _collision_values(haystack, pattern, keep):
             if keep(token):
                 out.add(token)
     return out
-
 
 def _collision_holders(store, run, haystack):
     """`[(range_view, [vmid...], [bridge...])]`: our ranges that RECORD the contested names.
@@ -352,7 +314,6 @@ def _collision_holders(store, run, haystack):
             holders.append((rng, held_v, held_b))
     return holders
 
-
 def _collision_findings(store, run, haystack):
     """One finding per owned resource: name the holder, and say what the holder unlocks."""
     findings = []
@@ -373,17 +334,12 @@ def _collision_findings(store, run, haystack):
                            "quote": f"{what} recorded by range {rng['id']} ({rng['comp_id']})"}]))
     return findings
 
-
-# ── findings ────────────────────────────────────────────────────────────────────────────
 def _finding(code, severity, title, detail, advice, *, run_id=None, evidence=None, range_id=None):
     out = {"code": code, "severity": severity, "title": title, "detail": detail,
            "advice": advice, "run_id": run_id, "evidence": evidence or []}
-    # The UI links findings to their subject; a range-owning collision carries the holder's
-    # id so the diagnosis panel can point at the range that must be opened or destroyed.
     if range_id:
         out["range_id"] = range_id
     return out
-
 
 def _evidence(cause, run, stage):
     """The smallest set of pointers that lets a reader verify the verdict."""
@@ -396,12 +352,10 @@ def _evidence(cause, run, stage):
         out.append({"source": "event", "kind": "stage", "quote": redact(stage["label"])})
     return out
 
-
 def _primary(findings):
     if not findings:
         return None
     return max(findings, key=lambda f: _SEVERITY.get(f["severity"], 0))
-
 
 def _stage_info(run, events):
     """The furthest stage the run reported, from its own stage events."""
@@ -423,7 +377,6 @@ def _stage_info(run, events):
                 "total": int(m.group(2)) if m else None, "at": None}
     return best
 
-
 def _stage_phrase(run, stage):
     if not stage or not stage.get("label"):
         return ""
@@ -433,7 +386,6 @@ def _stage_phrase(run, stage):
         name = m.group(3).replace("_", " ").strip()
         return f"in phase {m.group(1)}/{m.group(2)}" + (f" ({name})" if name else "")
     return f"during {label}" if run.get("action") not in ("verify", "destroy") else ""
-
 
 def _last_activity(run, events):
     stamps = [run.get("started_at") or run.get("created_at") or 0.0]
@@ -445,7 +397,6 @@ def _last_activity(run, events):
         pass
     return max(stamps)
 
-
 def _run_findings(run, events, tail, cause, stage, now):
     state = run.get("state")
     rc = run.get("returncode")
@@ -455,8 +406,6 @@ def _run_findings(run, events, tail, cause, stage, now):
     findings = []
 
     if state == "failed" and error.startswith("orphaned:"):
-        # The row outlived the process that was executing it (a service restart); nothing
-        # can finish it, and the driver may have done part of the work before it died.
         return [_finding(
             "orphaned_run", "error", "The run was abandoned by a service restart",
             "No worker process survived the restart, so this run can never finish. Its "
@@ -467,9 +416,6 @@ def _run_findings(run, events, tail, cause, stage, now):
             run_id=run.get("id"), evidence=ev)]
 
     if state == "failed":
-        # A provisioning refusal (a bad ref, a missing dependency at submit time) reaches the
-        # record as the worker's exception with no exit code — still a signature the rule
-        # table can name, so it is checked before the generic "crashed" fallback.
         rule = _match_rule(haystack)
         if rule:
             findings.append(_finding(
@@ -502,10 +448,6 @@ def _run_findings(run, events, tail, cause, stage, now):
             run_id=run.get("id"), evidence=ev)]
 
     if state == "pausing":
-        # `pausing` means the request is on disk and the driver has NOT reached a phase boundary
-        # yet (the runner only writes `paused` once it parks — runner.py). Reporting "held" here
-        # told an operator a stalled deploy was safely parked when it was still stuck in an API
-        # call (2026-11-06 audit).
         idle = now - _last_activity(run, events)
         if idle >= STALL_SECONDS:
             return [_finding(
@@ -564,9 +506,6 @@ def _run_findings(run, events, tail, cause, stage, now):
 
     verdict = run.get("verdict")
     if state == "succeeded" and verdict and verdict != "GREEN":
-        # The 2026-12 review's most repeated finding: a scrim that scored 0 was stored as
-        # `succeeded rc=0`, so the board and every poller saw success. Now the verdict is on
-        # the record, and it outranks the exit code.
         findings.append(_finding(
             "verdict_not_green",
             "error" if verdict in ("FAILED RUN", "NO INTERACTION") else "warning",
@@ -592,7 +531,6 @@ def _run_findings(run, events, tail, cause, stage, now):
 
     return findings
 
-
 def _duration(seconds):
     seconds = int(max(0, seconds))
     if seconds < 60:
@@ -600,7 +538,6 @@ def _duration(seconds):
     if seconds < 3600:
         return f"{seconds // 60}m {seconds % 60:02d}s"
     return f"{seconds // 3600}h {(seconds % 3600) // 60:02d}m"
-
 
 def _run_headline(run, stage, primary):
     action = _ACTION_LABELS.get(run.get("action"), run.get("action") or "Run")
@@ -611,8 +548,6 @@ def _run_headline(run, stage, primary):
         return f"{head}: {primary['title']}"
     return head
 
-
-# ── public surface ──────────────────────────────────────────────────────────────────────
 def diagnose_run(store, run, now=None):
     """A run's triage answer: headline, first cause, findings, and the facts behind them."""
     now = time.time() if now is None else now
@@ -621,8 +556,6 @@ def diagnose_run(store, run, now=None):
     cause = find_cause(tail, from_offset, from_line)
     stage = _stage_info(run, events)
     findings = _run_findings(run, events, tail, cause, stage, now)
-    # A preflight refusal that collides with a resource one of OUR ranges records gets a
-    # second, far more actionable finding: the holder's range id and the way to release it.
     if any(f["code"] == "preflight_refused" for f in findings):
         findings.extend(_collision_findings(store, run, f"{run.get('error') or ''}\n{tail}"))
     primary = _primary(findings)
@@ -639,10 +572,7 @@ def diagnose_run(store, run, now=None):
         "as_of": now,
     }
 
-
 def _run_facts(run, events, log_bytes, now):
-    # A record created directly (a hand-built row, a test) may carry no run dir; a diagnosis
-    # must still answer, so the workspace fields degrade to null rather than raising.
     key = ranges.range_key(run) if run.get("run_dir") else ""
     started = run.get("started_at")
     return {
@@ -660,12 +590,10 @@ def _run_facts(run, events, log_bytes, now):
         "last_activity_s": round(now - _last_activity(run, events), 1),
     }
 
-
 def _run_brief(run):
     return {"id": run["id"], "action": run.get("action"), "state": run.get("state"),
             "stage": run.get("stage"), "returncode": run.get("returncode"),
             "created_at": run.get("created_at"), "error": redact(run.get("error") or "")}
-
 
 def diagnose_range(store, rng, now=None):
     """A range's triage answer: its state plus every finding its runs and workspace carry."""
@@ -700,7 +628,6 @@ def diagnose_range(store, rng, now=None):
             run_id=(destroy or {}).get("id"),
             evidence=_evidence(cause, destroy or {}, None)))
 
-    # The newest non-destroy run is what a range-level "what's wrong" is really about.
     latest = next((r for r in runs
                    if r.get("action") not in ("destroy", "verify")), None)
     if latest and latest.get("state") in ("failed", "running", "queued", "paused", "pausing",
@@ -716,11 +643,6 @@ def diagnose_range(store, rng, now=None):
                 run_id=latest["id"]))
 
     if rng.get("state") == "failed" and rng.get("has_recorded_vms"):
-        # THE poisoning case (2026-11-06): a deploy failed mid-build and its estate document
-        # still records the engine VM and team bridge it created. They survive on the host,
-        # every later deploy refuses at preflight on exactly those names, and the engine's
-        # generic advice (sync templates / free capacity) cannot help while this range owns
-        # them. The one action that clears the block is a destroy of THIS range.
         findings.append(_finding(
             "failed_deploy_leftovers", "error",
             "The failed deploy still holds its VMs and bridge on the estate",
@@ -733,9 +655,6 @@ def diagnose_range(store, rng, now=None):
             run_id=rng.get("deploy_run_id")))
 
     if rng.get("state") == "failed" and not rng.get("has_recorded_vms") and not findings:
-        # No run explains it and nothing is recorded live: either the deploy never built a
-        # range or its VMs were reclaimed outside the queue. Both leave the same question —
-        # are tagged VMs still out there? — and only the nodes can answer it.
         findings.append(_finding(
             "range_unaccounted", "warning", "No live infrastructure is recorded for this range",
             "The newest run neither failed nor tore the range down, and the estate document "
@@ -795,8 +714,6 @@ def diagnose_range(store, rng, now=None):
                   "teardown_failed": "has an incomplete teardown",
                   "failed": "is not deployed"}.get(rng.get("state"), rng.get("state"))
     if rng.get("state") == "failed" and rng.get("has_recorded_vms"):
-        # Not "is not deployed": the failed deploy left real VMs allocated. Saying otherwise
-        # sends the operator past the one action that clears the next deploy's collision.
         state_word = "failed with infrastructure still allocated"
     head = f"{rng.get('comp_id')} range {state_word}"
     if primary and primary["severity"] in ("error", "warning"):

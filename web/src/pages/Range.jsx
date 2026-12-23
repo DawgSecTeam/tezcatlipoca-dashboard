@@ -488,7 +488,6 @@ export default function Range() {
   return (
     <WorkspaceShell header={rail.header} nav={rail.nav} footer={rail.footer}>
       <main className="min-w-0 flex-1 overflow-auto">
-        {/* Single slim workspace top bar: current section title + range actions */}
         <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-bg/90 px-5 py-3 backdrop-blur-sm lg:px-8">
           <div className="flex items-center gap-2.5">
             <Icon name={currentSection[2]} className="h-4 w-4 text-faint" />

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, onTokenChanged } from './api'
 
-// Every hook here re-runs its loader on `tez-token-changed` (dispatched by the token dialog
-// after a successful Save): a page that fetched with the old or missing token kept showing
-// the unauthorized banner and blank counts until a manual reload (2026-11-06 audit).
-
 export function useRangeData(id) {
   const [state, setState] = useState({ id, data: null, error: null, updated: null })
   const [revision, setRevision] = useState(0)
@@ -54,9 +50,6 @@ export function useCompetitionData(key, revision) {
   return state.key === key ? state : { view: null, error: null, updated: null }
 }
 
-// The range's server-computed triage answer, on the same 10s cadence as the range itself.
-// A diagnosis is advisory chrome: if it cannot be fetched the page still works, so the
-// error is swallowed and the next tick retries.
 export function useRangeDiagnosis(id) {
   const [diagnosis, setDiagnosis] = useState(null)
   useEffect(() => {
@@ -70,7 +63,7 @@ export function useRangeDiagnosis(id) {
       try {
         const data = await api.rangeDiagnosis(id)
         if (active) setDiagnosis(data)
-      } catch { /* the page's own error banner covers a dead service */ }
+      } catch {}
       finally { busy = false }
     }
     load()

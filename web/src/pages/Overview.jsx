@@ -159,7 +159,6 @@ export default function Overview() {
             {cf.scenario || <button onClick={() => setEditing(true)} className="italic text-faint hover:text-accent">No scenario yet. Write one →</button>}
           </p>}
 
-      {/* Authoring summary strip right above the fold */}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard icon="boxes" n={comp.boxes.length} label="Boxes" hint="per team" to={`${base}/boxes`} />
         <StatCard icon="service" n={comp.services} label="Services" hint="scored + planted" to={`${base}/boxes`} />
@@ -170,7 +169,6 @@ export default function Overview() {
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
         <div className="min-w-0 space-y-5">
-          {/* Deployed ranges of this competition come first so operators spot live instances immediately. */}
           <CompRanges compId={comp.id} />
 
           <Card className="rise rise-1 p-5">

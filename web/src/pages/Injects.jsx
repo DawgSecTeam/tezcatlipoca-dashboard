@@ -9,7 +9,6 @@ import { Dirty, EmptyState, Icon, fmtOffset, saveKey, useConfirm, useSaveHotkey,
 const slugify = (s) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
 const hours = (m) => `${+(m / 60).toFixed(1)}h`
 
-// open→due is the working window (solid), due→close the late window (soft).
 function Bar({ inj, span, tall }) {
   const o = inj.open_offset_min ?? 0, d = inj.due_offset_min ?? o, c = inj.close_offset_min ?? d
   const pct = (m) => `${(m / span) * 100}%`
@@ -22,7 +21,6 @@ function Bar({ inj, span, tall }) {
 }
 
 function Schedule({ list, span, onPick }) {
-  // 15/30/60-minute gridlines depending on how long the event runs.
   const step = span <= 90 ? 15 : span <= 240 ? 30 : 60
   const end = Math.ceil(span / step) * step
   const ticks = Array.from({ length: end / step + 1 }, (_, i) => i * step)

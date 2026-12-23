@@ -109,8 +109,6 @@ it('surfaces an in-flight operation with its controls on the overview', () => {
 })
 
 it('does not offer competition controls until the deploy that builds the engine finishes', () => {
-  // The engine can answer /api/engine mid-build, so a "ready" view arrives while the deploy
-  // is still running. Nothing in the competition bar is usable then — least of all Start.
   useRangeData.mockReturnValue({ data: { ...fixture, state: 'building', runs: [{ id: 'deploy-one', action: 'deploy', state: 'running', stage: 'phase 5/8' }] }, error: null, refresh: vi.fn() })
   useCompetitionData.mockReturnValue({
     view: { state: 'ready', deploying: true, links: { scoreboard: 'http://192.0.2.10' }, creds: { admin: { user: 'admin', password: 'ADMIN-SECRET' } } },
@@ -253,8 +251,6 @@ it('leads with the server diagnosis when the range has a real problem', () => {
 })
 
 it('holds Verify and Reset back until the deploy reached phase 4', () => {
-  // (2026-11-06 audit) A deploy that died at phase 2 has no boxes: both offered actions
-  // produced strings of meaningless check failures instead.
   useRangeData.mockReturnValue({
     data: { ...fixture, state: 'failed', deploy_failed: true, deploy_phase: 2 },
     error: null, refresh: vi.fn(),
@@ -276,8 +272,6 @@ it('lets Verify and Reset through once the deploy is recorded at phase 4 or beyo
 })
 
 it('names the reclaim for a failed deploy that still holds its VMs', () => {
-  // The poisoned case: leftovers collide with every later preflight, so the destroy
-  // becomes a named header button and an overview banner, not an item behind the ⋯ menu.
   useRangeData.mockReturnValue({
     data: { ...fixture, state: 'failed', deploy_failed: true, deploy_phase: 3, has_recorded_vms: true },
     error: null, refresh: vi.fn(),
@@ -286,6 +280,5 @@ it('names the reclaim for a failed deploy that still holds its VMs', () => {
   expect(screen.getByRole('button', { name: /Destroy leftover VMs/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'More range actions' })).toBeNull()
   expect(screen.getByText(/still holds its VMs and bridge/)).toBeTruthy()
-  // And the command bar tells the truth about which step failed (not 'retry the teardown').
   expect(screen.getByText(/last deploy did not finish, and this range still holds/)).toBeTruthy()
 })

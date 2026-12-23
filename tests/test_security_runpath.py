@@ -27,12 +27,8 @@ from dashboard.store import Store
 ADMIN = "PLACEHOLDER-ADMIN-PW-0001"
 TEAM = "PLACEHOLDER-TEAM101-PW-0007"
 
-
-# ── shared fixtures ──────────────────────────────────────────────────────────────────────
-
 def _store(tmp_path):
     return Store(tmp_path / "data" / "dashboard.sqlite3")
-
 
 def _submitting_manager(tmp_path, monkeypatch):
     """A manager whose submit() runs its checks and queues a row, without repos/drivers."""
@@ -51,17 +47,14 @@ def _submitting_manager(tmp_path, monkeypatch):
     mgr.runs_dir.mkdir(parents=True)
     return store, mgr
 
-
 def _reconcile_manager(tmp_path, monkeypatch):
     """A manager whose orphans are per-run dirs under the test's data dir."""
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path / "data"))
     store = _store(tmp_path)
     mgr = RunManager(store, EventBus())
     mgr.runs_dir.mkdir(parents=True, exist_ok=True)
-    # git worktree prune would reach for a repo the fixture does not have
     monkeypatch.setattr(runner_mod.subprocess, "run", lambda *a, **k: None)
     return store, mgr
-
 
 def _orphan(tmp_path, store, rid, action="deploy", state="running", pid=None, pgid=None,
             resources=None, log="driver output\n"):
@@ -86,7 +79,6 @@ def _orphan(tmp_path, store, rid, action="deploy", state="running", pid=None, pg
     store.update_run(rid, **fields)
     return record
 
-
 def _fake_submit(manager, monkeypatch):
     """Record submits; return a linked reclaim run id."""
     submitted = []
@@ -98,13 +90,9 @@ def _fake_submit(manager, monkeypatch):
     monkeypatch.setattr(manager, "submit", submit)
     return submitted
 
-
 def _reclaim_events(store, run_id):
     _, events = store.get_events(run_id, 0)
     return [e for e in events if e.get("auto_reclaim_run")]
-
-
-# ── F-069: run-param workspace escape ────────────────────────────────────────────────────
 
 def test_extra_args_may_not_carry_a_runner_owned_flag():
     for flag in ("--comp-dir", "--engine-ip", "--teams", "--scoring-vmid",
@@ -113,15 +101,11 @@ def test_extra_args_may_not_carry_a_runner_owned_flag():
             build_command("plan", "c", "/ws", {"extra_args": [flag, "x"]})
         with pytest.raises(RunRefused):
             build_command("plan", "c", "/ws", {"extra_args": [f"{flag}=x"]})
-    # argparse accepts unambiguous long-option PREFIXES (`--comp-d` sets comp_dir), so the
-    # deny list must too, or the check is bypassable with one letter fewer.
     for abbreviation in ("--comp-d", "--engine-i=10.0.0.99", "--scor", "--team-i", "--nod"):
         with pytest.raises(RunRefused):
             build_command("plan", "c", "/ws", {"extra_args": [abbreviation]})
-    # the documented harness knobs still ride through verbatim
     cmd = build_command("scrim", "c", "/ws", {"extra_args": ["--red-storage", "pool-a"]})
     assert cmd[-2:] == ["--red-storage", "pool-a"]
-
 
 def test_submit_refuses_extra_args_that_steer_the_workspace(tmp_path, monkeypatch):
     store, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -134,7 +118,6 @@ def test_submit_refuses_extra_args_that_steer_the_workspace(tmp_path, monkeypatc
         mgr.submit("comp-a", "plan", "main", {"extra_args": ["--engine-ip=10.0.0.99"]})
     assert store.list_runs() == before, "a refused submit must not leave a run record"
 
-
 def test_a_competition_id_must_be_one_path_component(tmp_path, monkeypatch):
     store, mgr = _submitting_manager(tmp_path, monkeypatch)
     for bad in ("../../etc", "a/b", "..", "/abs/comp", "", "x" * 65):
@@ -142,7 +125,6 @@ def test_a_competition_id_must_be_one_path_component(tmp_path, monkeypatch):
             mgr.submit(bad, "plan", "main", {})
         assert "invalid competition id" in str(refused.value), bad
     assert store.list_runs() == []
-
 
 def test_an_honest_cross_range_comp_dir_is_still_refused(tmp_path, monkeypatch):
     """The guard F-069 bypassed: a comp_dir owned by another competition is refused."""
@@ -155,7 +137,6 @@ def test_an_honest_cross_range_comp_dir_is_still_refused(tmp_path, monkeypatch):
     with pytest.raises(RunRefused) as refused:
         mgr.submit("comp-a", "verify", "main", {"comp_dir": str(victim)})
     assert "does not belong to competition comp-a" in str(refused.value)
-
 
 def test_mcp_get_comp_refuses_traversal_and_bad_ids(tmp_path, monkeypatch):
     _, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -170,7 +151,6 @@ def test_mcp_get_comp_refuses_traversal_and_bad_ids(tmp_path, monkeypatch):
                 await mcp.call_tool("get_comp", {"comp_id": bad})
             assert "invalid competition id" in str(refused.value), bad
     asyncio.run(body())
-
 
 def test_mcp_submit_run_refuses_traversal_and_runner_flags(tmp_path, monkeypatch):
     _, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -187,9 +167,6 @@ def test_mcp_submit_run_refuses_traversal_and_runner_flags(tmp_path, monkeypatch
         assert "--comp-dir" in str(refused.value)
     asyncio.run(body())
 
-
-# ── F-070/F-056: restart residue, secret modes, team-password scrub ──────────────────────
-
 def test_run_dir_and_run_log_are_private_from_creation(tmp_path, monkeypatch):
     db = tmp_path / "data" / "dashboard.sqlite3"
     _, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -199,10 +176,8 @@ def test_run_dir_and_run_log_are_private_from_creation(tmp_path, monkeypatch):
     assert (log.stat().st_mode & 0o777) == 0o600
     assert (db.stat().st_mode & 0o777) == 0o600
 
-
 def test_the_driver_env_asks_for_a_redacted_console():
     assert RunManager(store=None, bus=None)._driver_env()["TEZ_REDACT_CONSOLE"] == "1"
-
 
 def test_reconcile_scrubs_the_orphan_log_including_team_passwords(tmp_path, monkeypatch):
     store, mgr = _reconcile_manager(tmp_path, monkeypatch)
@@ -216,7 +191,6 @@ def test_reconcile_scrubs_the_orphan_log_including_team_passwords(tmp_path, monk
     assert "<redacted>" in text
     assert (Path(record["log_path"]).stat().st_mode & 0o777) == 0o600
 
-
 def test_reconcile_releases_the_orphan_worktree_and_its_secret_copies(tmp_path, monkeypatch):
     store, mgr = _reconcile_manager(tmp_path, monkeypatch)
     _fake_submit(mgr, monkeypatch)
@@ -229,9 +203,6 @@ def test_reconcile_releases_the_orphan_worktree_and_its_secret_copies(tmp_path, 
     assert not (worktree / ".env").exists()
     assert not (worktree / "proxmox").exists()
     assert not worktree.exists(), "the orphan's engine worktree is run scratch"
-
-
-# ── F-094: an orphaned driver must not race the reclaim ─────────────────────────────────
 
 def test_reconcile_sigkills_the_recorded_process_group_before_reclaiming(tmp_path, monkeypatch):
     store, mgr = _reconcile_manager(tmp_path, monkeypatch)
@@ -255,23 +226,19 @@ def test_reconcile_sigkills_the_recorded_process_group_before_reclaiming(tmp_pat
     assert row["terminated_pid"] == 4321
     assert row["reclaim_state"] == "submitted" and row["reclaim_run"] == "run-reclaim-1"
 
-
 def test_a_driver_that_survives_the_kill_leaves_the_reclaim_manual(tmp_path, monkeypatch):
     store, mgr = _reconcile_manager(tmp_path, monkeypatch)
     submitted = _fake_submit(mgr, monkeypatch)
     mgr.orphan_kill_grace = 0
     _orphan(tmp_path, store, "run-orphan", pid=4321, pgid=4321)
     monkeypatch.setattr(runner_mod.os, "killpg", lambda pgid, sig: None)
-    monkeypatch.setattr(runner_mod.os, "kill", lambda pid, sig: None)   # still alive
+    monkeypatch.setattr(runner_mod.os, "kill", lambda pid, sig: None)
 
     mgr.reconcile_orphans()
     assert submitted == [], "a live driver still owns the workspace the reclaim rewrites"
     row = store.get_run("run-orphan")
     assert row["reclaim_state"] == "manual"
     assert "survived SIGKILL" in row["error"] and "manual intervention" in row["error"]
-
-
-# ── F-096: reconciliation is crash-safe/resumable ───────────────────────────────────────
 
 def test_a_crash_before_the_reclaim_is_resumed_by_the_next_start(tmp_path, monkeypatch):
     store, mgr = _reconcile_manager(tmp_path, monkeypatch)
@@ -288,7 +255,6 @@ def test_a_crash_before_the_reclaim_is_resumed_by_the_next_start(tmp_path, monke
     assert row["state"] == "failed" and row["reclaim_state"] == "pending", \
         "the intent must be persisted before the reclaim acts"
 
-    # Next start: the row is terminal (not an orphan), but its intent is resumed.
     monkeypatch.setattr(mgr, "_auto_reclaim", RunManager._auto_reclaim.__get__(mgr))
     mgr.reconcile_orphans()
     row = store.get_run("run-orphan")
@@ -296,11 +262,9 @@ def test_a_crash_before_the_reclaim_is_resumed_by_the_next_start(tmp_path, monke
     assert row["reclaim_state"] == "submitted" and row["reclaim_run"] == "run-reclaim-1"
     assert len(_reclaim_events(store, "run-orphan")) == 1
 
-    # And a third start neither re-submits nor re-announces it.
     mgr.reconcile_orphans()
     assert len(submitted) == 1
     assert len(_reclaim_events(store, "run-orphan")) == 1
-
 
 def test_a_reclaim_whose_destroy_already_exists_is_adopted_not_duplicated(tmp_path, monkeypatch):
     """The other crash window: `submit` returned but the journal update never landed.
@@ -334,9 +298,6 @@ def test_a_reclaim_whose_destroy_already_exists_is_adopted_not_duplicated(tmp_pa
     assert run["reclaim_run"] == submitted[0], "the crash-left destroy is the reclaim"
     assert len(submitted) == 1, "no second teardown of the same workspace"
 
-
-# ── F-095: event-stream replay + terminal close ─────────────────────────────────────────
-
 def _run_with_events(store, tmp_path, rid, state, event_count=3):
     run_dir = tmp_path / "data" / "runs" / rid
     run_dir.mkdir(parents=True)
@@ -344,7 +305,6 @@ def _run_with_events(store, tmp_path, rid, state, event_count=3):
     for n in range(1, event_count + 1):
         store.add_event(rid, "stage", stage=f"phase {n}/8")
     store.update_run(rid, state=state)
-
 
 def test_snapshot_exposes_the_whole_event_list_and_closed_flag(tmp_path):
     store = _store(tmp_path)
@@ -355,7 +315,6 @@ def test_snapshot_exposes_the_whole_event_list_and_closed_flag(tmp_path):
     torn = events_mod.snapshot(store, "run-torn", since=1)
     assert [e["seq"] for e in torn["events"]] == [2, 3]
     assert torn["closed"] is True and torn["state"] == "failed"
-
 
 def test_stream_replays_the_cursor_and_ends_on_a_terminal_run(tmp_path):
     store = _store(tmp_path)
@@ -373,7 +332,6 @@ def test_stream_replays_the_cursor_and_ends_on_a_terminal_run(tmp_path):
             EventBus(), store, "run-torn", since=3)]
     assert asyncio.run(late()) == [], "a subscriber past the last event is closed, not held"
 
-
 class _FakeSession:
     protocol_version = "2025-06-18"
 
@@ -383,10 +341,8 @@ class _FakeSession:
     async def send_log_message(self, level="info", data=None):
         self.logs.append(data)
 
-
 def _ctx(session):
     return SimpleNamespace(session=session)
-
 
 def test_watch_run_returns_the_terminal_event_for_a_torn_run(tmp_path, monkeypatch):
     store, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -405,7 +361,6 @@ def test_watch_run_returns_the_terminal_event_for_a_torn_run(tmp_path, monkeypat
     assert "orphaned" in text, "the returned terminal event carries the torn-run truth"
     pushed = [d for d in session.logs if d and d.get("type") == "run_event"]
     assert any(d.get("state") == "failed" and d.get("orphaned") is True for d in pushed)
-
 
 def test_watch_run_replays_missed_events_and_pushes_the_terminal_one(tmp_path, monkeypatch):
     store, mgr = _submitting_manager(tmp_path, monkeypatch)
@@ -436,7 +391,6 @@ def test_watch_run_replays_missed_events_and_pushes_the_terminal_one(tmp_path, m
     assert any(d.get("state") == "failed" for d in session.logs if d)
     assert all(d.get("run_id") == "run-live" for d in session.logs if d)
 
-
 def test_get_run_events_reports_closed(tmp_path, monkeypatch):
     store, mgr = _submitting_manager(tmp_path, monkeypatch)
     _run_with_events(store, tmp_path, "run-torn", "failed")
@@ -448,7 +402,6 @@ def test_get_run_events_reports_closed(tmp_path, monkeypatch):
     payload = json.loads(result.content[0].text)
     assert payload["closed"] is True and payload["state"] == "failed"
     assert len(payload["events"]) == 3
-
 
 def test_mcp_submit_run_records_the_authenticated_client(tmp_path, monkeypatch):
     """F-067: the MCP path must carry the same attribution the HTTP path records."""
@@ -469,9 +422,6 @@ def test_mcp_submit_run_records_the_authenticated_client(tmp_path, monkeypatch):
     asyncio.run(body())
     assert captured["params"]["submitted_by"] == "lead"
 
-
-# ── F-058: secret evidence members are not servable ─────────────────────────────────────
-
 def test_secret_evidence_members_are_never_servable(tmp_path):
     root = tmp_path / "evidence"
     allowed = {"REPORT.md": "# report", "scrim-1/run.log": "ok",
@@ -491,9 +441,6 @@ def test_secret_evidence_members_are_never_servable(tmp_path):
     for rel in forbidden + ("../outside.txt", "no-such.md"):
         assert evidence.servable_artifact(root, rel) is None, rel
 
-
-# ── F-095/F-058 at the HTTP boundary (app.py hooks) ─────────────────────────────────────
-
 @pytest.fixture()
 def http_client(tmp_path, monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path / "data"))
@@ -504,7 +451,6 @@ def http_client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from dashboard.app import create_app
     return TestClient(create_app())
-
 
 def _seed_http_run(run_id, files=None):
     from dashboard import config
@@ -519,7 +465,6 @@ def _seed_http_run(run_id, files=None):
     store = Store(data / "dashboard.sqlite3")
     store.create_run(run_id, "mini", "deploy", "main", {}, run_dir, run_dir / "run.log")
     return store, run_dir
-
 
 def test_http_event_stream_replays_and_closes_on_a_terminal_run(http_client):
     store, _ = _seed_http_run("run-torn")
@@ -536,7 +481,6 @@ def test_http_event_stream_replays_and_closes_on_a_terminal_run(http_client):
 
     cursor = http_client.get("/api/runs/run-torn/events", params={"since": 1}).json()
     assert cursor["closed"] is True and cursor["state"] == "failed"
-
 
 def test_http_artifact_file_refuses_secret_members(http_client):
     _seed_http_run("run-ev", {

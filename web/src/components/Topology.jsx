@@ -1,13 +1,7 @@
 import { kindOf } from '../api'
 
-// Auto-drawn from boxes.json: every team gets the same /24 (192.168.<team>.0/24), so one
-// generic team is drawn. An in-path firewall (unmanaged + in_path, gateway .1) sits
-// between the engine and the team switch across a per-team transit /30
-// (172.31.<team>.0/30) — the wiring the estate builds and deploy phase 5 bootstraps
-// (docs/pfsense-inpath-2026-09-28.md, docs/architecture.md).
 const DOT = { windows: 'var(--win)', linux: 'var(--lin)', firewall: 'var(--fw)', engine: 'var(--eng)' }
 
-// Each node is a crisp elevated card: surface face, subtle border, light shadow, colored dot.
 function Node({ x, y, w, h, label, sub, kind, onClick, selected, tip }) {
   return (
     <g onClick={onClick} className={onClick ? 'cursor-pointer [&:hover>rect]:[stroke:var(--accent)]' : ''} transform={`translate(${x - w / 2},${y - h / 2})`}>
@@ -64,7 +58,6 @@ export default function Topology({ boxes, onSelect, selected }) {
           <feDropShadow dx="0" dy="1.5" stdDeviation="2" floodColor="#0f172a" floodOpacity="0.09" />
         </filter>
       </defs>
-      {/* Engine ─ transit ─ firewalls ─ team switch: real packets cross the transit /30. */}
       <line x1={cx} y1={engineY} x2={cx} y2={firewalls.length ? fwY : switchY} stroke="var(--line)" strokeWidth="2.5" />
       {firewalls.map((b, i) => {
         const x = cx + (i - (firewalls.length - 1) / 2) * 160
@@ -76,9 +69,6 @@ export default function Topology({ boxes, onSelect, selected }) {
 
       <Node x={cx} y={engineY} w={170} h={46} label="Scoring engine" sub="Quotient" kind="engine" />
       {firewalls.length > 0 && (
-        // The transit label rides beside the engine→firewall link. Centered on the link it
-        // sat under the firewall node (the tile starts 23px above its center) and clipped;
-        // with several firewalls the row is crowded, so it hugs the left margin instead.
         <text
           x={firewalls.length === 1 ? cx + 84 : 8}
           y={(engineY + fwY) / 2 + 8}

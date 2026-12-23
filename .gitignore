@@ -6,16 +6,11 @@ dist/
 data/
 *.pyc
 .pytest_cache/
-
-# local-only: the reference clone of the estate toolkit and session helpers
-/quetzalcoatl-kit/
 /.session-known-hosts
 /.session-notes.md
 /.ssh-ops-host.sh
-
-# scratch: overnight rehearsal launchers and preserved failure logs
 /.night/
-
-# local checkouts of the sibling repos
 /tezcatlipoca-engine/
 /tezcatlipoca-competitions/
+.worktrees/
+logs/

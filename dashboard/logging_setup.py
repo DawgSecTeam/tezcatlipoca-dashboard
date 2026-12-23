@@ -15,7 +15,6 @@ from logging.handlers import RotatingFileHandler
 _FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 _configured = False
 
-
 def configure():
     """Install the dashboard logger once. Safe to call from service.py and tests."""
     global _configured
@@ -27,8 +26,6 @@ def configure():
     if not isinstance(level, int):
         level = logging.INFO
     logger.setLevel(level)
-    # Do not propagate: FastAPI/MCP install a plain root stream handler at app construction,
-    # and a propagating dashboard record is then printed twice (once formatted, once bare).
     logger.propagate = False
     fmt = logging.Formatter(_FORMAT)
     stream = logging.StreamHandler(sys.stderr)
@@ -44,12 +41,11 @@ def configure():
                                                encoding="utf-8")
             file_handler.setFormatter(fmt)
             logger.addHandler(file_handler)
-        except OSError as exc:  # logging must never stop the service from starting
+        except OSError as exc:
             logger.warning("cannot open log file %s: %s", path, exc)
     _configured = True
     logger.debug("dashboard logging configured (level=%s)", logging.getLevelName(level))
     return logger
-
 
 def get_logger(name):
     return logging.getLogger(name)

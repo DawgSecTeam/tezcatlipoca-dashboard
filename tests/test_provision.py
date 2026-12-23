@@ -10,14 +10,12 @@ import pytest
 from dashboard import config
 from dashboard.runner import RunManager, RunRefused
 
-
 def _no_config(monkeypatch):
     monkeypatch.setattr(config, "nakon_path", lambda: None)
     monkeypatch.setattr(config, "engine_env_file", lambda: None)
     monkeypatch.setattr(config, "engine_config_file", lambda: None)
     monkeypatch.setattr(config, "engine_proxmox_file", lambda: None)
     monkeypatch.setattr(config, "badauto_path", lambda: None)
-
 
 def test_a_failed_fetch_refuses_before_cutting_a_worktree(tmp_path, monkeypatch):
     """A discarded fetch return code is how a round executed `2358606` while its records said
@@ -37,10 +35,8 @@ def test_a_failed_fetch_refuses_before_cutting_a_worktree(tmp_path, monkeypatch)
         RunManager(store=None, bus=None)._provision_worktree(worktree, "main", tmp_path / "run")
     assert not worktree.exists()
 
-
 _GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t",
             "GIT_COMMITTER_EMAIL": "t@x", "PATH": "/usr/bin:/bin"}
-
 
 def _origin_clone(tmp_path):
     """A clone whose `origin` really moves, so `fetch origin` is meaningful."""
@@ -57,7 +53,6 @@ def _origin_clone(tmp_path):
     subprocess.run(["git", "clone", "-q", str(bare), str(clone)], check=True)
     return clone
 
-
 def test_the_cut_worktree_head_is_the_resolved_commit(tmp_path, monkeypatch):
     """`engine_head` must be the commit the worktree actually carries, not a re-resolution of
     the branch that could move between the fetch and the cut."""
@@ -73,11 +68,9 @@ def test_the_cut_worktree_head_is_the_resolved_commit(tmp_path, monkeypatch):
     assert subprocess.run(["git", "-C", str(worktree), "rev-parse", "HEAD"],
                           capture_output=True, text=True).stdout.strip() == head
 
-
 class _Bus:
     def publish(self, run_id, event):
         pass
-
 
 def test_a_run_that_cannot_fetch_the_engine_is_failed_with_the_refusal(tmp_path, monkeypatch):
     """The fetch runs in the worker, so the refusal must land as the run's outcome — never as
@@ -104,10 +97,9 @@ def test_a_run_that_cannot_fetch_the_engine_is_failed_with_the_refusal(tmp_path,
     assert row["state"] == "failed" and row["error"] == f"RunRefused: {refusal}"
     assert not (run_dir / "engine").exists()
 
-
 def test_nakon_symlink_replaces_submodule_slot(tmp_path, monkeypatch):
     worktree = tmp_path / "engine"
-    (worktree / "vendor" / "nakon").mkdir(parents=True)  # git-worktree's empty submodule slot
+    (worktree / "vendor" / "nakon").mkdir(parents=True)
     nakon = tmp_path / "nakon-src"
     nakon.mkdir()
     monkeypatch.setattr(config, "nakon_path", lambda: nakon)
@@ -123,7 +115,6 @@ def test_nakon_symlink_replaces_submodule_slot(tmp_path, monkeypatch):
 
     slot = worktree / "vendor" / "nakon"
     assert slot.is_symlink() and slot.resolve() == nakon.resolve()
-
 
 def test_provision_worktree_carries_the_config_surfaces(tmp_path, monkeypatch):
     """A run reads its config from the worktree: `.env` (canonical TEZ_* names) and, when the
@@ -149,7 +140,6 @@ def test_provision_worktree_carries_the_config_surfaces(tmp_path, monkeypatch):
     assert (worktree / ".env").read_text() == "TEZ_PROXMOX_NODE=pve\n"
     assert (worktree / "tezcatlipoca.toml").read_text() == "[proxmox]\nnode = 'pve'\n"
 
-
 def test_engine_ref_prefers_the_fetched_remote_branch(tmp_path, monkeypatch):
     """`engine_ref: main` must mean the fresh origin/main, not the clone's stale local branch.
 
@@ -170,12 +160,10 @@ def test_engine_ref_prefers_the_fetched_remote_branch(tmp_path, monkeypatch):
     mgr = RunManager(store=None, bus=None)
     mgr.engine_repo = clone
     assert mgr._resolve_ref("main") == "origin/main"
-    # a SHA or tag passes through, so pinned runs are unaffected
     sha = sp.run(["git", "-C", str(clone), "rev-parse", "HEAD"],
                  capture_output=True, text=True).stdout.strip()
     assert mgr._resolve_ref(sha) == sha
     assert mgr._resolve_ref("no-such-ref") == "no-such-ref"
-
 
 def test_seed_workspace_carries_the_pfsense_seed(tmp_path):
     """The firewall bootstrap needs `pfsense/pfsense-config-orig.xml` from the definitions repo.
@@ -198,11 +186,8 @@ def test_seed_workspace_carries_the_pfsense_seed(tmp_path):
     assert (ws / "pfsense" / "pfsense-config-orig.xml").exists()
     assert (ws / "vyos" / "config-team120.cmds").exists()
     assert (ws / "Compfile").exists()
-    # per-run state still stays behind — the estate document above all (it carries every
-    # password and the run id a fresh deploy must NOT adopt)
     assert not (ws / ".automated-tests").exists()
     assert not (ws / "estate-state.json").exists()
-
 
 def test_destroy_runs_against_the_workspace_holding_the_state(tmp_path, monkeypatch):
     """Ownership comes from the workspace's run id, so a destroy must not be handed a fresh one."""
@@ -224,17 +209,13 @@ def test_destroy_runs_against_the_workspace_holding_the_state(tmp_path, monkeypa
                      run_dir / "run.log")
     mgr = RunManager(store, None)
     mgr.runs_dir = runs
-    # destroy, verify and redeploy all act on the range's own workspace
     assert mgr._range_workspace("scrim-one", {}, "destroy") == ws
-    # An explicit, recorded same-comp workspace wins even before it has deploy state.
     other = tmp_path / "elsewhere" / "comp"
     other.mkdir(parents=True)
     store.create_run("run-explicit", "scrim-one", "deploy", "main", {}, other.parent,
                      other.parent / "run.log")
     assert mgr._range_workspace("scrim-one", {"comp_dir": str(other)}, "destroy") == other
-    # and nothing state-bearing means nothing to act on
     assert mgr._range_workspace("no-such-comp", {}, "destroy") is None
-
 
 def test_a_v030_document_is_the_range_workspace(tmp_path, monkeypatch):
     """The document's identity.run_id is the ownership proof the submit resolves against."""
@@ -255,10 +236,8 @@ def test_a_v030_document_is_the_range_workspace(tmp_path, monkeypatch):
     mgr = RunManager(store, None)
     mgr.runs_dir = runs
     assert mgr._range_workspace("scrim-one", {}, "destroy") == ws
-    # a document without a run id is not a range (a bare seeded worktree)
     (ws / "estate-state.json").write_text(_json.dumps({"identity": {}, "resources": []}))
     assert mgr._range_workspace("scrim-one", {}, "destroy") is None
-
 
 def test_submit_defaults_to_the_services_pinned_engine_ref(tmp_path, monkeypatch):
     """v0.3.0 is the estate release, so a submit that names no ref must pin it — not the
@@ -283,13 +262,10 @@ def test_submit_defaults_to_the_services_pinned_engine_ref(tmp_path, monkeypatch
     assert config.default_engine_ref() == config.DEFAULT_ENGINE_REF
     assert mgr.submit("mini", "deploy", None, {"teams": 1})["engine_ref"] == config.DEFAULT_ENGINE_REF
     assert mgr.submit("mini", "deploy", "", {"teams": 1})["engine_ref"] == config.DEFAULT_ENGINE_REF
-    # an explicit ref always wins, and TEZ_ENGINE_REF moves the service's pin (a SHA is the
-    # right pin for an event; the eventual merge commit lands here)
     monkeypatch.setenv("TEZ_ENGINE_REF", "0" * 40)
     assert config.default_engine_ref() == "0" * 40
     assert mgr.submit("mini", "deploy", None, {"teams": 1})["engine_ref"] == "0" * 40
     assert mgr.submit("mini", "deploy", "v0.2.0", {"teams": 1})["engine_ref"] == "v0.2.0"
-
 
 def test_an_explicit_comp_dir_wins_for_any_action(tmp_path):
     """A scrim of a range that is already deployed acts on the workspace holding it
@@ -304,7 +280,6 @@ def test_an_explicit_comp_dir_wins_for_any_action(tmp_path):
     resolved = {"params": {"_destroy_comp_dir": str(range_dir)}, "run_dir": str(run_dir)}
     assert RunManager._workspace(resolved, defs) == range_dir
     assert RunManager._workspace({"params": {}, "run_dir": str(run_dir)}, defs) == run_dir / "comp"
-
 
 def test_kept_vms_are_the_template_rows_a_full_teardown_reclaims(tmp_path):
     """Only engine_template/golden are kept inventory; live infrastructure is not."""

@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({ confirm: vi.fn(), toast: vi.fn(), modal: vi.fn
 vi.mock('../api', () => ({
   api: { ranges: vi.fn(), competition: vi.fn(), requests: vi.fn(), submitRun: vi.fn(), approveRequest: vi.fn(), denyRequest: vi.fn() },
   kindOf: () => 'linux',
-  // Bell (rendered below) subscribes to the token-saved event.
   onTokenChanged: () => () => {},
 }))
 vi.mock('./kit', async (original) => ({ ...await original(), useToast: () => mocks.toast, useConfirm: () => mocks.confirm }))
@@ -144,7 +143,7 @@ it('renders workspace identity and teardown completion without live-power claims
 it('warns on the infrastructure tab when a range that still has VMs failed its teardown', () => {
   open(<RunInfra inventory={inventory} teardownFailed />)
   expect(screen.getByText(/last teardown did not complete successfully/)).toBeTruthy()
-  expect(screen.getByText(range.key)).toBeTruthy()  // the records stay visible beside the warning
+  expect(screen.getByText(range.key)).toBeTruthy()
 })
 
 it('splits lifecycle and access sections from one view and links operations inside the range', async () => {

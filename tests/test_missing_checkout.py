@@ -17,10 +17,9 @@ from unittest.mock import patch
 import pytest
 
 fastapi = pytest.importorskip("fastapi")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
 REPO = Path(__file__).resolve().parent.parent
-
 
 def _load(tmp: str):
     env = patch.dict(os.environ, {"TEZ_DASHBOARD_DATA": tmp,
@@ -36,20 +35,17 @@ def _load(tmp: str):
         env.stop()
     return mod
 
-
 def test_missing_checkout_is_a_named_503_not_a_500():
     with tempfile.TemporaryDirectory() as tmp:
         mod = _load(tmp)
-        mod.COMPS = Path(tmp) / "competitions"       # deliberately never created
+        mod.COMPS = Path(tmp) / "competitions"
         client = TestClient(mod.app)
         r = client.get("/api/comps")
         assert r.status_code == 503, r.status_code
         detail = r.json()["detail"]
         assert "competitions checkout is missing" in detail
         assert str(mod.COMPS) in detail
-        # and it names the way out, not just the problem
         assert "clone" in detail.lower()
-
 
 def test_a_present_checkout_lists_normally():
     with tempfile.TemporaryDirectory() as tmp:
@@ -58,7 +54,6 @@ def test_a_present_checkout_lists_normally():
         mod.COMPS.mkdir()
         client = TestClient(mod.app)
         assert client.get("/api/comps").json() == []
-
 
 def test_a_nameless_compfile_is_refused():
     """An empty name used to save silently and the competition fell back to its folder id."""
@@ -73,9 +68,7 @@ def test_a_nameless_compfile_is_refused():
                        json={"items": [["name", "  "], ["scenario", "x"]]})
         assert r.status_code == 400, r.status_code
         assert "name" in r.json()["detail"].lower()
-        # and the file on disk is untouched
         assert "Original" in (mod.COMPS / "c1" / "Compfile").read_text()
-        # a real name still saves
         ok = client.put("/api/comps/c1/compfile", json={"items": [["name", "Renamed"]]})
         assert ok.status_code == 200
         assert "Renamed" in (mod.COMPS / "c1" / "Compfile").read_text()

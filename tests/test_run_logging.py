@@ -14,7 +14,6 @@ from dashboard.events import EventBus
 from dashboard.runner import RunManager
 from dashboard.store import Store
 
-
 @contextmanager
 def _capture(caplog):
     """The dashboard logger does not propagate (a plain root handler would duplicate every
@@ -26,14 +25,12 @@ def _capture(caplog):
     finally:
         logger.removeHandler(caplog.handler)
 
-
 def _manager(tmp_path, monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path))
     store = Store(tmp_path / "dashboard.sqlite3")
     manager = RunManager(store, EventBus())
     manager.runs_dir.mkdir(parents=True, exist_ok=True)
     return store, manager
-
 
 def _seed(store, tmp_path, run_id="run-orphan", state="running"):
     run_dir = tmp_path / "runs" / run_id
@@ -43,7 +40,6 @@ def _seed(store, tmp_path, run_id="run-orphan", state="running"):
     store.create_run(run_id, "comp-a", "scrim", "main", {}, run_dir, log)
     store.update_run(run_id, state=state)
     return run_dir, log
-
 
 def test_reconcile_orphans_logs_the_reason_on_the_event_and_the_run_log(
         tmp_path, monkeypatch, caplog):
@@ -60,7 +56,6 @@ def test_reconcile_orphans_logs_the_reason_on_the_event_and_the_run_log(
     assert terminal["state"] == "failed" and terminal["orphaned"] is True
     assert terminal["error"] == run["error"]
     assert "closed orphaned run run-orphan" in caplog.text
-
 
 def test_worker_crash_is_journaled_and_appended_to_the_run_log(
         tmp_path, monkeypatch, caplog):
@@ -85,7 +80,6 @@ def test_worker_crash_is_journaled_and_appended_to_the_run_log(
     assert "run run-crash (comp-a/scrim) crashed" in caplog.text
     assert "RuntimeError: boom while seeding" in caplog.text
 
-
 def test_the_worktree_is_released_even_when_the_worker_crashes(tmp_path, monkeypatch):
     store, manager = _manager(tmp_path, monkeypatch)
     run_dir, _ = _seed(store, tmp_path, run_id="run-clean", state="queued")
@@ -97,8 +91,7 @@ def test_the_worktree_is_released_even_when_the_worker_crashes(tmp_path, monkeyp
         RuntimeError("no workspace")))
     manager._run(record, tmp_path / "comp", "main")
     assert not worktree.exists()
-    assert (run_dir / "comp").parent == run_dir  # the range workspace itself is never deleted
-
+    assert (run_dir / "comp").parent == run_dir
 
 def test_shutdown_grace_is_bounded_and_invalid_values_fall_back(monkeypatch):
     from dashboard import config

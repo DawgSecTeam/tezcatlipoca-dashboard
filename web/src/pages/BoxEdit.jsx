@@ -10,8 +10,6 @@ function SettingsModal({ comp, box, onClose, onSaved }) {
   const [form, setForm] = useState(box)
   const [err, setErr] = useState(null)
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
-  // Leaving the firewall role means leaving the gateway slot: .1 is firewall-only, so
-  // the box moves to the first free host address in the same save.
   const leaveGatewaySlot = (next) => {
     if (next.last_octet !== 1) return next
     const used = new Set(comp.boxes.filter((b) => b.name !== box.name).map((b) => b.last_octet))

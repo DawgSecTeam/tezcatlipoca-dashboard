@@ -14,17 +14,15 @@ from mcp.client.streamable_http import streamable_http_client
 
 from dashboard.runner import RunManager
 
-
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
-
 @pytest.fixture()
 def server(tmp_path, monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path / "data"))
-    monkeypatch.delenv("TEZ_DASHBOARD_TOKENS", raising=False)  # dev mode: no auth dance
+    monkeypatch.delenv("TEZ_DASHBOARD_TOKENS", raising=False)
     monkeypatch.setattr(RunManager, "ensure_repos", lambda self: None)
     monkeypatch.setattr(RunManager, "refresh_comps", lambda self: None)
     from dashboard.app import create_app
@@ -42,11 +40,9 @@ def server(tmp_path, monkeypatch):
     server.should_exit = True
     thread.join(timeout=5)
 
-
 def test_initialize_tools_and_calls(server):
     import asyncio
     asyncio.run(_roundtrip(server))
-
 
 async def _roundtrip(server):
     async with streamable_http_client(server) as (read, write):

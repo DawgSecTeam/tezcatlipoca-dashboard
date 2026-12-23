@@ -17,17 +17,12 @@ import json
 import time
 from pathlib import Path
 
-SLACK_BEFORE = 60      # the harness writes test.json a few seconds after the driver starts
-SLACK_AFTER = 300      # evidence flush + report ingest land after the process exits
+SLACK_BEFORE = 60
+SLACK_AFTER = 300
 
-# Evidence archives are also where the engine stores secret material: a scrim's
-# `blue-*/scrim.env` carries every password, `.jars/admin.jar` a live admin session, and
-# collection keeps keys/creds beside the reports. The archive is served file-by-file, so
-# these shapes must never be selectable (F-058).
 _SECRET_SUFFIXES = (".env", ".jar", ".key", ".pem", ".p12", ".pfx", ".jks", ".keystore")
 _SECRET_NAMES = frozenset({"credentials.txt", "passwords.json", ".deploy_state.json",
                            "event.conf", "linux.credlist", "id_rsa", "id_ed25519"})
-
 
 def servable_artifact(root, rel):
     """The resolved file `rel` under `root`, or None when it is outside or secret-shaped."""
@@ -38,7 +33,6 @@ def servable_artifact(root, rel):
     if path.name in _SECRET_NAMES or path.name.lower().endswith(_SECRET_SUFFIXES):
         return None
     return path
-
 
 def _created(test):
     raw = test.get("created_at")
@@ -52,15 +46,11 @@ def _created(test):
                 continue
     return None
 
-
 def _read(path):
     try:
         test = json.loads((path / "test.json").read_text())
     except (OSError, ValueError):
         return None
-    # Shape-check what parsed: a test.json that is a top-level list/scalar, or whose
-    # "verdict"/"created_by" is not an object, used to crash with AttributeError on
-    # .get — the except above never caught it (finding 221). Degrade to None.
     if not isinstance(test, dict):
         return None
     verdict = test.get("verdict")
@@ -93,7 +83,6 @@ def _read(path):
         "kind": test.get("kind"),
     }
 
-
 def candidate_sets(run_dir):
     """Every evidence set under a run dir, in the two places the harness writes them."""
     run_dir = Path(run_dir)
@@ -105,7 +94,6 @@ def candidate_sets(run_dir):
             if entry.is_dir() and (entry / "test.json").exists():
                 out.append(entry)
     return out
-
 
 def latest_verdict(run_dir, started_at=None, ended_at=None, run_id=None):
     """The newest verdict this run could have earned, or None.
@@ -125,7 +113,7 @@ def latest_verdict(run_dir, started_at=None, ended_at=None, run_id=None):
         if not found or not found["verdict"]:
             continue
         if run_id and found["launched_by"] and found["launched_by"] != run_id:
-            continue           # another run's set in the same workspace — never inherited
+            continue
         if lo is not None and found["created"] is not None and found["created"] < lo:
             continue
         if hi is not None and found["created"] is not None and found["created"] > hi:
@@ -133,7 +121,6 @@ def latest_verdict(run_dir, started_at=None, ended_at=None, run_id=None):
         if best is None or (found["created"] or 0) >= (best["created"] or 0):
             best = found
     return best
-
 
 def backfill(store, apply=False):
     """Record each finished run's verdict from the evidence it already owns.
@@ -163,7 +150,6 @@ def backfill(store, apply=False):
         out["updated"].append(record)
     return out
 
-
 def main(argv=None):
     import argparse
     from dashboard import config
@@ -184,7 +170,6 @@ def main(argv=None):
         result = backfill(store, apply=args.apply)
         print(__import__("json").dumps(result, indent=1))
     return 0
-
 
 if __name__ == "__main__":
     import sys

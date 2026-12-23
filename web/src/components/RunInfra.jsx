@@ -1,7 +1,3 @@
-// Infrastructure tab: what the range recorded beyond its teams — teardown journal, deploy
-// facts, shared machines and networks. Team boxes live on the Teams tab. Props: run (run record),
-// comp (competition detail), inventory (GET /api/runs/{id}/inventory payload, or null while
-// loading).
 import { Link } from 'react-router-dom'
 import { Card } from './ui'
 import { EmptyState, Icon } from './kit'
@@ -11,7 +7,6 @@ import MachineInventory from './MachineInventory'
 const NET_KIND = { team: 'Team', transit: 'Transit', satellite: 'Satellite', red: 'Red segment',
   vpc: 'VPC', mgmt: 'Management', subnet: 'Subnet' }
 
-// The deploy state stores the last phase as a number; a bare "8" told the operator nothing.
 const phaseName = (n) => {
   const i = Number(n)
   return Number.isInteger(i) && i >= 1 && i <= DEPLOY_STAGES.length ? `${i}/8 · ${DEPLOY_STAGES[i - 1]}` : String(n ?? '—')
@@ -42,7 +37,6 @@ const Bool = ({ v }) => (v == null
 function DeployFacts({ deploy, linked = true }) {
   if (!deploy) return null
   const degradations = deploy.degradations || []
-  // A gcp identity (gcp://project/zone) is a recorded fact, not a URL to open.
   const endpointUrl = /^https?:/i.test(deploy.endpoint || '')
   return (
     <Card className="p-5">
@@ -62,8 +56,6 @@ function DeployFacts({ deploy, linked = true }) {
           <Fact k="Endpoint">
             {linked && endpointUrl
               ? <a href={deploy.endpoint} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-accent hover:underline">{deploy.endpoint}</a>
-              // The endpoint is a recorded fact on a retired/failed range (the host behind it
-              // was torn down) or a gcp project/zone identity — neither is a link.
               : <span className="break-all font-mono text-xs text-faint" title={endpointUrl ? 'Recorded endpoint — this range is retired or its teardown failed' : 'GCP range identity (project/zone)'}>{deploy.endpoint}</span>}
           </Fact>
         )}
@@ -117,8 +109,6 @@ const TEARDOWN_STEP = {
 function TeardownJournal({ teardown, opHref, failed = false }) {
   const done = Array.isArray(teardown?.done) ? teardown.done : Object.keys(teardown?.done || {})
   const recorded = !!teardown?.run_id || !!done.length
-  // An incomplete journal is the tab's one dangerous fact: red01 and its LLM key may
-  // still be out there. The card itself carries the warning, not just a footnote.
   const incomplete = recorded && !teardown?.red01_done
   return (
     <Card className={`p-5 ${(failed || incomplete) ? 'border-danger/40' : ''}`}>
@@ -160,8 +150,6 @@ export default function RunInfra({ run, comp, inventory, teardownFailed = false 
   const counts = inventory.counts || {}
   const boxCount = teams.reduce((n, t) => n + (t.boxes || []).length, 0)
   const retired = range?.state === 'retired'
-  // A failed teardown on a range that still records VMs reads `live`, not `teardown_failed`:
-  // the caller knows from the range's own run history, so take its word too.
   const failed = range?.state === 'teardown_failed' || teardownFailed
   const empty = !teams.length && !networks.length && !boxCount
   const compId = range?.comp_id || run?.comp_id

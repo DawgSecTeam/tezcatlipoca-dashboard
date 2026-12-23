@@ -1,5 +1,3 @@
-// The verdict is the rehearsal's outcome; the exit code is not. A scrim that scored 0 used to
-// appear only as `succeeded rc 0`, so the list's new column is tested on what a reader sees.
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { VerdictCell } from './Runs'

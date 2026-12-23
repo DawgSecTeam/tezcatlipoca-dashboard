@@ -8,7 +8,6 @@ import pytest
 from dashboard import config, ranges
 from dashboard.runner import RunManager, RunRefused
 
-
 class FakeStore:
     def __init__(self, runs):
         self.runs = sorted(runs, key=lambda r: r["created_at"], reverse=True)
@@ -19,13 +18,11 @@ class FakeStore:
     def list_range_retires(self):
         return {}
 
-
 def _rec(rid, action, comp="c", state="succeeded", rc=0, created=0.0, run_dir=None, params=None,
          stage=""):
     return {"id": rid, "comp_id": comp, "action": action, "state": state, "returncode": rc,
             "created_at": created, "ended_at": created + 1, "params": params or {},
             "run_dir": str(run_dir), "stage": stage, "log_path": None, "pid": None, "error": None}
-
 
 def _workspace(tmp_path, rid, vms=False):
     """A run workspace: the estate document is the range's whole state."""
@@ -40,21 +37,17 @@ def _workspace(tmp_path, rid, vms=False):
          "resources": resources}))
     return ws
 
-
 def _range_of(*runs):
     built = ranges.build_ranges(FakeStore(list(runs)))
     assert len(built) == 1, [r["state"] for r in built]
     return built[0]
-
 
 def test_state_building(tmp_path):
     ws = _workspace(tmp_path, "run-b")
     rng = _range_of(_rec("run-b", "deploy", state="running", rc=None, created=1,
                          run_dir=tmp_path / "run-b"))
     assert rng["state"] == "building" and rng["live"] is True and rng["key"] == str(ws.resolve())
-    # The one recorded fact every surface gates competition controls on.
     assert rng["deploying"] is True and rng["tearing_down"] is False
-
 
 def test_a_scrims_event_stage_keeps_the_range_live(tmp_path):
     _workspace(tmp_path, "run-e", vms=True)
@@ -66,13 +59,11 @@ def test_a_scrims_event_stage_keeps_the_range_live(tmp_path):
     assert rng["state"] == "live" and rng["live"] is True
     assert rng["deploying"] is False
 
-
 def test_a_scrims_deploy_stage_still_reads_building(tmp_path):
     _workspace(tmp_path, "run-b2")
     rng = _range_of(_rec("run-b2", "scrim", state="running", rc=None, created=1,
                          run_dir=tmp_path / "run-b2", stage="deploy"))
     assert rng["state"] == "building" and rng["deploying"] is False
-
 
 def test_a_destroy_makes_the_range_busy_and_tearing_down(tmp_path):
     _workspace(tmp_path, "run-d", vms=True)
@@ -84,7 +75,6 @@ def test_a_destroy_makes_the_range_busy_and_tearing_down(tmp_path):
     assert rng["state"] == "building" and rng["tearing_down"] is True
     assert rng["deploying"] is False
 
-
 def test_a_verify_makes_the_range_busy_but_not_deploying(tmp_path):
     _workspace(tmp_path, "run-v", vms=True)
     rng = _range_of(
@@ -95,14 +85,12 @@ def test_a_verify_makes_the_range_busy_but_not_deploying(tmp_path):
     assert rng["state"] == "building" and rng["deploying"] is False
     assert rng["tearing_down"] is False
 
-
 def test_state_live_from_the_workspaces_vms(tmp_path):
     ws = _workspace(tmp_path, "run-l", vms=True)
     rng = _range_of(_rec("run-l", "deploy", created=1, run_dir=tmp_path / "run-l"))
     assert (rng["state"], rng["live"]) == ("live", True)
     assert rng["deploying"] is False
     assert ranges.has_vms(str(ws)) is True
-
 
 def test_failed_build_with_vms_still_up_stays_on_the_board(tmp_path):
     """run-df29374d ended rc=1 while its range stayed deployed; the board must show it.
@@ -118,7 +106,6 @@ def test_failed_build_with_vms_still_up_stays_on_the_board(tmp_path):
                          run_dir=tmp_path / "run-f"))
     assert (rng["state"], rng["live"], rng["has_recorded_vms"]) == ("failed", True, True)
 
-
 def test_state_retired(tmp_path):
     _workspace(tmp_path, "run-r")
     rng = _range_of(
@@ -127,7 +114,6 @@ def test_state_retired(tmp_path):
              params={"_destroy_comp_dir": str(tmp_path / "run-r" / "comp")}))
     assert (rng["state"], rng["live"]) == ("retired", False)
     assert rng["retired_by"] == "run-down" and rng["retired_at"] == 3.0
-
 
 def test_state_teardown_failed_is_on_the_board(tmp_path):
     """Every destroy failed, so the estate's resources are gone but red01 may not be."""
@@ -139,14 +125,12 @@ def test_state_teardown_failed_is_on_the_board(tmp_path):
              params={"_destroy_comp_dir": str(tmp_path / "run-t" / "comp")}))
     assert (rng["state"], rng["live"]) == ("teardown_failed", True)
 
-
 def test_state_failed_when_nothing_came_up(tmp_path):
     _workspace(tmp_path, "run-x")
     rng = _range_of(_rec("run-x", "deploy", state="failed", rc=1, created=1,
                          run_dir=tmp_path / "run-x"))
     assert (rng["state"], rng["live"]) == ("failed", False)
     assert rng["retired_by"] is None and rng["retired_at"] is None
-
 
 def test_failed_destroy_does_not_retire(tmp_path):
     _workspace(tmp_path, "run-d", vms=True)
@@ -156,7 +140,6 @@ def test_failed_destroy_does_not_retire(tmp_path):
              run_dir=tmp_path / "run-down",
              params={"_destroy_comp_dir": str(tmp_path / "run-d" / "comp")}))
     assert rng["state"] == "live" and rng["retired_by"] is None
-
 
 def test_newest_successful_destroy_names_the_retirer(tmp_path):
     _workspace(tmp_path, "run-n")
@@ -169,7 +152,6 @@ def test_newest_successful_destroy_names_the_retirer(tmp_path):
              params={"_destroy_comp_dir": str(tmp_path / "run-n" / "comp")}))
     assert rng["retired_by"] == "run-down" and rng["state"] == "retired"
 
-
 def test_concurrent_deploys_of_one_comp_stay_two_ranges(tmp_path):
     _workspace(tmp_path, "run-a", vms=True)
     _workspace(tmp_path, "run-b", vms=True)
@@ -179,7 +161,6 @@ def test_concurrent_deploys_of_one_comp_stay_two_ranges(tmp_path):
     assert [r["deploy_run_id"] for r in built] == ["run-b", "run-a"]
     assert all(r["state"] == "live" for r in built)
 
-
 def test_teams_come_from_the_deploy_run_not_a_later_destroy(tmp_path):
     _workspace(tmp_path, "run-1")
     rng = _range_of(
@@ -187,7 +168,6 @@ def test_teams_come_from_the_deploy_run_not_a_later_destroy(tmp_path):
         _rec("run-down", "destroy", created=2, run_dir=tmp_path / "run-d",
              params={"teams": 2, "_destroy_comp_dir": str(tmp_path / "run-1" / "comp")}))
     assert rng["teams"] == 1
-
 
 def test_retired_candidate_refused_naming_the_retiring_run(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
@@ -203,7 +183,6 @@ def test_retired_candidate_refused_naming_the_retiring_run(tmp_path, monkeypatch
         assert "the range in run-old was torn down by run-down" in str(e)
         assert "nothing to destroy" in str(e)
 
-
 def test_newest_non_retired_candidate_wins(tmp_path):
     """The retired older range is skipped; the workspace that records VMs resolves."""
     _workspace(tmp_path, "run-old")
@@ -215,7 +194,6 @@ def test_newest_non_retired_candidate_wins(tmp_path):
         _rec("run-new", "deploy", created=3, run_dir=tmp_path / "run-new")]), None)
     assert mgr._range_workspace("c", {}, "destroy") == live
 
-
 def test_teardown_failed_candidate_stays_resolvable(tmp_path):
     """A failed teardown is exactly the range an operator retries, so it must not be refused."""
     ws = _workspace(tmp_path, "run-t")
@@ -225,19 +203,17 @@ def test_teardown_failed_candidate_stays_resolvable(tmp_path):
              run_dir=tmp_path / "run-d", params={"_destroy_comp_dir": str(ws)})]), None)
     assert mgr._range_workspace("c", {}, "destroy") == ws
 
-
 def test_a_stub_document_does_not_shadow_the_live_range(tmp_path):
     """The refused run-791e0f7b left a seeded document with a run id but no inventory; ranked
     by run-dir recency it won over run-ab512e1b's live range and every range action died on
     `no engine management IP recorded` (2026-10-15)."""
     live = _workspace(tmp_path, "run-live", vms=True)
-    _workspace(tmp_path, "run-stub")                      # identity + empty inventory
+    _workspace(tmp_path, "run-stub")
     mgr = RunManager(FakeStore([
         _rec("run-stub", "deploy", state="failed", rc=1, created=2,
              run_dir=tmp_path / "run-stub"),
         _rec("run-live", "deploy", created=1, run_dir=tmp_path / "run-live")]), None)
     assert mgr._range_workspace("c", {}, "start") == live
-
 
 def test_an_ambiguous_resolver_refuses_naming_both(tmp_path):
     """Two workspaces that both record a deployed range: picking one would act on the other
@@ -252,7 +228,6 @@ def test_an_ambiguous_resolver_refuses_naming_both(tmp_path):
     assert "run-b" in str(refused.value) and "run-a" in str(refused.value)
     assert str(a) in str(refused.value) and str(b) in str(refused.value)
     assert mgr._range_workspace("c", {"comp_dir": str(b)}, "destroy") == b
-
 
 def test_an_orphan_reclaim_retires_the_range(tmp_path):
     """`--orphan-comp/--orphan-run` destroys the VMs by tag and deletes the workspace, so no
@@ -274,7 +249,6 @@ def test_an_orphan_reclaim_retires_the_range(tmp_path):
     assert rng["retired_by"] == "destroy-competition.py --orphan-run run-o"
     assert rng["retired_at"] is not None
 
-
 def _gcp_workspace(tmp_path, rid):
     ws = tmp_path / rid / "comp"
     ws.mkdir(parents=True)
@@ -285,7 +259,6 @@ def _gcp_workspace(tmp_path, rid):
         "resources": [{"kind": "engine", "node": "us-central1-a", "name": "e", "vmid": 1000}],
         "run": {"deployed_endpoint": "gcp://proj/us-central1-a"}}))
     return ws
-
 
 def test_a_gcp_range_carries_its_platform_and_project(tmp_path):
     """The board must label a gcp range by project/zone, not by Proxmox nodes."""
@@ -298,7 +271,6 @@ def test_a_gcp_range_carries_its_platform_and_project(tmp_path):
     summary = ranges.range_summary(rng, inventory, [])
     assert summary["platform"] == "gcp"
     assert summary["gcp"] == {"project": "proj", "zone": "us-central1-a"}
-
 
 def test_the_retire_endpoint_records_an_orphan_reclaim(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -313,25 +285,20 @@ def test_the_retire_endpoint_records_an_orphan_reclaim(tmp_path, monkeypatch):
     store.update_run("run-o", state="succeeded", returncode=0)
 
     http = TestClient(create_app())
-    # The external reclaim destroyed the VMs; the workspace document still lists them, so the
-    # retire must say so explicitly (F-071).
     body = {"range": str(ws), "by": "destroy-competition.py --orphan-run run-o", "force": True}
     assert http.post("/api/ranges/retire", json=body).status_code == 200
     row = http.get("/api/ranges").json()[0]
     assert row["state"] == "retired" and row["has_recorded_vms"] is False
     assert row["retired_but_live"] is True
     assert row["retired_by"] == body["by"]
-    # `--orphan-run` names the estate document's run id, not the workspace path.
     doc = json.loads((ws / "estate-state.json").read_text())
     doc["identity"]["run_id"] = "run-engineid"
     (ws / "estate-state.json").write_text(json.dumps(doc))
     assert http.post("/api/ranges/retire",
                      json={"run": "run-engineid", "by": "orphan"}).json()["retired_by"] == "orphan"
-    # A typo must not retire some other range.
     assert http.post("/api/ranges/retire",
                      json={"range": str(tmp_path / "nope")}).status_code == 404
     assert http.post("/api/ranges/retire", json={"run": "run-nope"}).status_code == 404
-
 
 def test_ranges_route(tmp_path, monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(tmp_path / "data"))
@@ -340,15 +307,11 @@ def test_ranges_route(tmp_path, monkeypatch):
     from dashboard.app import create_app
     assert TestClient(create_app()).get("/api/ranges").json() == []
 
-
-# ── the estate document is the liveness authority ───────────────────────────────────────
-
 def test_state_live_from_the_estate_documents_vms(tmp_path):
     ws = _workspace(tmp_path, "run-doc", vms=True)
     rng = _range_of(_rec("run-doc", "deploy", created=1, run_dir=tmp_path / "run-doc"))
     assert (rng["state"], rng["live"]) == ("live", True)
     assert ranges.has_vms(str(ws)) is True
-
 
 def test_a_document_without_vms_is_not_live(tmp_path):
     """The destroy forgets each resource as the VM goes, so an empty list IS 'gone'."""
@@ -356,7 +319,6 @@ def test_a_document_without_vms_is_not_live(tmp_path):
     rng = _range_of(_rec("run-doc", "deploy", created=1, run_dir=tmp_path / "run-doc"))
     assert (rng["state"], rng["live"]) == ("failed", False)
     assert ranges.has_vms(str(ws)) is False
-
 
 def test_a_document_with_only_bridges_is_not_live(tmp_path):
     """Bridges carry no vmid: they are networks, not the range's VMs."""
@@ -368,7 +330,6 @@ def test_a_document_with_only_bridges_is_not_live(tmp_path):
                        "bridge": None, "tags": [], "at": "t"}]}))
     assert ranges.has_vms(str(ws)) is False
 
-
 def test_a_retired_document_retires(tmp_path):
     _workspace(tmp_path, "run-doc", vms=False)
     rng = _range_of(
@@ -376,7 +337,6 @@ def test_a_retired_document_retires(tmp_path):
         _rec("run-down", "destroy", created=2, run_dir=tmp_path / "run-down",
              params={"_destroy_comp_dir": str(tmp_path / "run-doc" / "comp")}))
     assert (rng["state"], rng["live"]) == ("retired", False)
-
 
 def test_a_failed_teardown_that_still_records_a_vm_stays_on_the_board(tmp_path):
     """A refusal leaves its resource recorded, so the board must keep showing the range.
@@ -393,7 +353,6 @@ def test_a_failed_teardown_that_still_records_a_vm_stays_on_the_board(tmp_path):
              params={"_destroy_comp_dir": str(tmp_path / "run-doc" / "comp")}))
     assert (rng["state"], rng["live"], rng["has_recorded_vms"]) == ("failed", True, True)
 
-
 def test_a_teardown_that_empties_the_document_and_fails_is_teardown_failed(tmp_path):
     """The resources are gone but the destroy ended non-zero: red01 may still be out there."""
     _workspace(tmp_path, "run-doc", vms=False)
@@ -403,7 +362,6 @@ def test_a_teardown_that_empties_the_document_and_fails_is_teardown_failed(tmp_p
              run_dir=tmp_path / "run-down",
              params={"_destroy_comp_dir": str(tmp_path / "run-doc" / "comp")}))
     assert (rng["state"], rng["live"]) == ("teardown_failed", True)
-
 
 def test_range_id_is_opaque_stable_and_uses_the_resolved_workspace(tmp_path):
     ws = _workspace(tmp_path, "run-origin")
@@ -417,7 +375,6 @@ def test_range_id_is_opaque_stable_and_uses_the_resolved_workspace(tmp_path):
     assert _range_of(deploy, followup)["id"] == expected
     assert ranges.range_id(tmp_path / "other" / "comp") != expected
 
-
 def test_explicit_scrim_joins_range_without_replacing_origin(tmp_path):
     ws = _workspace(tmp_path, "run-origin", vms=True)
     rng = _range_of(
@@ -425,7 +382,6 @@ def test_explicit_scrim_joins_range_without_replacing_origin(tmp_path):
         _rec("run-scrim", "scrim", created=2, run_dir=tmp_path / "run-scrim",
              params={"comp_dir": str(ws), "skip_deploy": True, "teams": 2}))
     assert rng["deploy_run_id"] == "run-origin" and rng["teams"] == 1
-
 
 @pytest.mark.parametrize("action", ["verify", "destroy", "redeploy", "start", "freeze",
                                     "resume", "end", "delete_team", "scrim"])
@@ -443,7 +399,6 @@ def test_explicit_scope_rejects_other_comp_unknown_and_retired(tmp_path, action)
     with pytest.raises(RunRefused, match="was torn down by run-down"):
         mgr._range_workspace("c", {"comp_dir": str(ws)}, action)
 
-
 def test_explicit_scope_can_retry_a_failed_teardown(tmp_path):
     ws = _workspace(tmp_path, "run-owned")
     mgr = RunManager(FakeStore([
@@ -451,7 +406,6 @@ def test_explicit_scope_can_retry_a_failed_teardown(tmp_path):
         _rec("run-down", "destroy", state="failed", rc=1, created=2,
              run_dir=tmp_path / "run-down", params={"_destroy_comp_dir": str(ws)})]), None)
     assert mgr._range_workspace("c", {"comp_dir": str(ws)}, "destroy") == ws
-
 
 def test_board_and_detail_are_local_non_secret_and_workspace_scoped(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
@@ -486,7 +440,6 @@ def test_board_and_detail_are_local_non_secret_and_workspace_scoped(tmp_path, mo
         run_dir = workspace.parent if action == "deploy" else tmp_path / rid
         store.create_run(rid, "c", action, ref, params, run_dir, run_dir / "run.log")
         store.update_run(rid, state=state, returncode=rc, error="RANGE-SECRET")
-        # Explicit ordering makes this test independent of wall-clock resolution.
         with store._lock:
             store._db.execute("UPDATE runs SET created_at = ? WHERE id = ?", (created, rid))
             store._db.commit()
@@ -507,8 +460,6 @@ def test_board_and_detail_are_local_non_secret_and_workspace_scoped(tmp_path, mo
     from dashboard import scoring_cache
 
     def canned_snapshot(rng):
-        # Live scoring reaches the board through the cached background poll; this
-        # test pins the request path, so serve a canned entry with no threads.
         assert rng["has_recorded_vms"], "only ranges with recorded VMs are polled"
         return {"state": "running", "round": 3, "reachable": True}
 
@@ -530,7 +481,7 @@ def test_board_and_detail_are_local_non_secret_and_workspace_scoped(tmp_path, mo
     assert summary["name"] == "Original range"
     assert summary["state"] == "building" and summary["live"] and summary["has_recorded_vms"]
     assert summary["counts"] == {"teams": 1, "boxes": 1, "networks": 1}
-    assert summary["teams"] == 1  # the card reports the RANGE deploy team count
+    assert summary["teams"] == 1
     assert summary["nodes"] == ["pve", "sat", "templates"]
     assert summary["engine_ip"] == "10.0.0.42" and summary["engine_ref"] == "origin-ref"
     assert summary["pending_requests"] == 1
@@ -566,7 +517,6 @@ def test_board_and_detail_are_local_non_secret_and_workspace_scoped(tmp_path, mo
     assert {row["id"] for row in compatible} == {row["id"] for row in board}
     assert all("runs" in row for row in compatible)
 
-
 def _kept_template_workspace(tmp_path, rid):
     """The document a `--keep-templates` teardown leaves behind: templates only."""
     ws = tmp_path / rid / "comp"
@@ -580,7 +530,6 @@ def _kept_template_workspace(tmp_path, rid):
         ]}))
     return ws
 
-
 def test_kept_templates_are_not_a_live_range(tmp_path):
     """Four ranges boarded `live` after a clean destroy that kept their templates."""
     ws = _kept_template_workspace(tmp_path, "run-kt")
@@ -589,12 +538,10 @@ def test_kept_templates_are_not_a_live_range(tmp_path):
     assert (rng["state"], rng["live"]) == ("retired", False)
     assert ranges.has_vms(str(ws)) is False
 
-
 def test_kept_templates_without_a_destroy_are_not_live(tmp_path):
     _kept_template_workspace(tmp_path, "run-kt2")
     rng = _range_of(_rec("run-kt2", "deploy", created=1, run_dir=tmp_path / "run-kt2"))
     assert (rng["state"], rng["live"]) == ("failed", False)
-
 
 def _retired_kept_store(tmp_path, *rids):
     runs = []
@@ -606,7 +553,6 @@ def _retired_kept_store(tmp_path, *rids):
                          params={"_destroy_comp_dir": str(ws)}))
     return FakeStore(runs)
 
-
 def test_a_retired_range_with_kept_templates_resolves_for_a_full_destroy(tmp_path):
     """`--teams-only` retires the range and keeps the engine template + goldens; a full
     teardown is the only path that can reclaim them, so destroy must reach that workspace."""
@@ -614,13 +560,11 @@ def test_a_retired_range_with_kept_templates_resolves_for_a_full_destroy(tmp_pat
     mgr = RunManager(_retired_kept_store(tmp_path, "run-kt"), None)
     assert mgr._range_workspace("c", {}, "destroy") == ws
 
-    # The board sees the kept rows as reclaimable WITHOUT calling the retired range live.
     rng = _range_of(*mgr.store.runs)
     assert (rng["state"], rng["live"]) == ("retired", False)
     assert rng["reclaimable_templates"] is True
     assert [row["kind"] for row in rng["kept_templates"]] == ["engine_template", "golden"]
     assert {row["vmid"] for row in rng["kept_templates"]} == {2241, 2251}
-
 
 def test_a_retired_range_with_an_empty_inventory_still_refuses_a_destroy(tmp_path):
     """Only a KEPT template inventory is reclaimable; an emptied range has nothing to destroy."""
@@ -632,14 +576,12 @@ def test_a_retired_range_with_an_empty_inventory_still_refuses_a_destroy(tmp_pat
     with pytest.raises(RunRefused, match="nothing to destroy"):
         mgr._range_workspace("c", {}, "destroy")
 
-
 def test_a_retired_kept_range_still_refuses_verify(tmp_path):
     """The reclaim exception is destroy-only: verify has nothing to verify in a retired range."""
     _kept_template_workspace(tmp_path, "run-ktv")
     mgr = RunManager(_retired_kept_store(tmp_path, "run-ktv"), None)
     with pytest.raises(RunRefused, match="nothing to verify"):
         mgr._range_workspace("c", {}, "verify")
-
 
 def test_two_retired_kept_ranges_refuse_naming_both(tmp_path):
     """Two retired workspaces both keep templates: picking one would act on the other's VMs,
@@ -652,9 +594,7 @@ def test_two_retired_kept_ranges_refuse_naming_both(tmp_path):
     assert "kept templates" in str(refused.value)
     assert "run-ka" in str(refused.value) and "run-kb" in str(refused.value)
     assert str(a) in str(refused.value) and str(b) in str(refused.value)
-    # an explicit comp_dir disambiguates the same way it does for live ranges
     assert mgr._range_workspace("c", {"comp_dir": str(b)}, "destroy") == b
-
 
 def test_an_explicit_retired_kept_workspace_resolves_for_destroy_only(tmp_path):
     ws = _kept_template_workspace(tmp_path, "run-kx")
@@ -662,7 +602,6 @@ def test_an_explicit_retired_kept_workspace_resolves_for_destroy_only(tmp_path):
     assert mgr._range_workspace("c", {"comp_dir": str(ws)}, "destroy") == ws
     with pytest.raises(RunRefused, match="nothing to verify"):
         mgr._range_workspace("c", {"comp_dir": str(ws)}, "verify")
-    # an explicit retired workspace with no kept inventory keeps refusing too
     empty = _workspace(tmp_path, "run-ex")
     empty_mgr = RunManager(FakeStore([
         _rec("run-ex", "deploy", created=1, run_dir=tmp_path / "run-ex"),
@@ -671,7 +610,6 @@ def test_an_explicit_retired_kept_workspace_resolves_for_destroy_only(tmp_path):
     with pytest.raises(RunRefused, match="nothing to destroy"):
         empty_mgr._range_workspace("c", {"comp_dir": str(empty)}, "destroy")
 
-
 def test_a_full_destroy_for_a_frozen_comp_still_forwards_end_of_competition():
     """A frozen range is destroyed with the flag that freezes scoring first; reclaiming a
     retired range must not drop it."""
@@ -679,7 +617,6 @@ def test_a_full_destroy_for_a_frozen_comp_still_forwards_end_of_competition():
     cmd = build_command("destroy", "c", "/ws", {"end_of_competition": True})
     assert "--end-of-competition" in cmd
     assert "--end-of-competition" not in build_command("destroy", "c", "/ws", {})
-
 
 def test_a_scrim_that_tore_its_own_range_down_retires_it(tmp_path):
     """run-952b279e: a 30-minute scrim ran destroy-competition in its teardown stage and
@@ -690,12 +627,10 @@ def test_a_scrim_that_tore_its_own_range_down_retires_it(tmp_path):
     assert (rng["state"], rng["live"]) == ("retired", False)
     assert rng["retired_by"] == "run-s"
 
-
 def test_a_scrim_that_kept_its_range_stays_live(tmp_path):
     _workspace(tmp_path, "run-sk", vms=True)
     rng = _range_of(_rec("run-sk", "scrim", created=1, run_dir=tmp_path / "run-sk"))
     assert (rng["state"], rng["live"]) == ("live", True)
-
 
 def test_reconcile_orphans_closes_a_run_no_worker_holds(tmp_path):
     """run-31072cb0: the worker died before its try block, leaving the row queued forever."""
@@ -706,14 +641,13 @@ def test_reconcile_orphans_closes_a_run_no_worker_holds(tmp_path):
     store.create_run("run-ghost", "c", "deploy", "main", {}, tmp_path / "g", None)
     store.create_run("run-live", "c", "deploy", "main", {}, tmp_path / "l", None)
     mgr = RunManager(store, EventBus())
-    mgr._procs["run-live"] = object()  # spawned this lifetime — not an orphan
+    mgr._procs["run-live"] = object()
 
     assert set(mgr.reconcile_orphans()) == {"run-ghost"}
     ghost = store.get_run("run-ghost")
     assert ghost["state"] == "failed" and "orphaned" in ghost["error"]
     assert store.get_run("run-live")["state"] == "queued"
     assert mgr.reconcile_orphans() == []
-
 
 def test_startup_reconciles_a_run_whose_worker_is_gone(tmp_path, monkeypatch):
     """Entering the app's lifespan is what closes the orphan — construction must not."""
@@ -725,19 +659,15 @@ def test_startup_reconciles_a_run_whose_worker_is_gone(tmp_path, monkeypatch):
     monkeypatch.setenv("TEZ_DASHBOARD_DATA", str(data))
     store = Store(data / "dashboard.sqlite3")
     store.create_run("run-stuck", "c", "deploy", "main", {}, tmp_path / "s", None)
-    assert store.get_run("run-stuck")["state"] == "queued"  # create_app() alone leaves it
+    assert store.get_run("run-stuck")["state"] == "queued"
 
     with TestClient(create_app()):
         pass
     row = store.get_run("run-stuck")
     assert row["state"] == "failed" and "orphaned" in row["error"]
 
-
-# ---- what a range summary publishes about a range that is not all there ----
-
 _EMPTY_INVENTORY = {"machines": {}, "networks": [], "teams": [], "counts": {},
                     "deploy": {"degradations": []}}
-
 
 def test_the_board_summary_carries_kept_and_reclaimable_template_info(tmp_path):
     """The board can offer the reclaim (and see the kept rows) without the range reading
@@ -752,7 +682,6 @@ def test_the_board_summary_carries_kept_and_reclaimable_template_info(tmp_path):
     assert summary["reclaimable_templates"] is True
     assert [row["kind"] for row in summary["kept_templates"]] == ["engine_template", "golden"]
     assert summary["workspace_missing"] is False
-
 
 def test_a_non_retired_range_whose_workspace_is_gone_reports_it(tmp_path):
     """A run row whose workspace vanished must not silently become an empty/absent range: the
@@ -771,7 +700,6 @@ def test_a_non_retired_range_whose_workspace_is_gone_reports_it(tmp_path):
     assert inventory["workspace_missing"] is True
     assert inventory["range"]["workspace_missing"] is True
 
-
 def test_a_range_without_recorded_vms_publishes_no_engine_link(tmp_path):
     """The document keeps the engine's address after its VM is gone; the board turned that
     into a Scoreboard link on a range with nothing behind it."""
@@ -781,14 +709,12 @@ def test_a_range_without_recorded_vms_publishes_no_engine_link(tmp_path):
     assert summary["has_recorded_vms"] is False
     assert summary["links"] == {} and summary["engine_ip"] == "10.0.0.9"
 
-
 def test_a_live_range_still_publishes_its_engine_link(tmp_path):
     _workspace(tmp_path, "run-up", vms=True)
     rng = _range_of(_rec("run-up", "deploy", created=1, run_dir=tmp_path / "run-up"))
     summary = ranges.range_summary(rng, _EMPTY_INVENTORY, [])
     assert summary["has_recorded_vms"] is True
     assert summary["links"]["scoreboard"] == "http://10.0.0.9"
-
 
 def test_the_range_and_run_views_publish_the_resolved_engine_head(tmp_path):
     """`engine_ref` is what the caller asked for; `engine_head` is the commit that ran."""
@@ -801,7 +727,6 @@ def test_the_range_and_run_views_publish_the_resolved_engine_head(tmp_path):
     assert ranges.run_view(run, detail=True)["engine_head"] == "a" * 40
     assert ranges.range_summary(rng, _EMPTY_INVENTORY, [])["engine_head"] == "a" * 40
 
-
 def test_comp_defined_follows_the_definitions_checkout(tmp_path, monkeypatch):
     """A range outlives the definition it was deployed from; the range page links to the
     competition editor, which 404s once that folder is gone."""
@@ -813,20 +738,18 @@ def test_comp_defined_follows_the_definitions_checkout(tmp_path, monkeypatch):
     (tmp_path / "competitions" / "c").mkdir(parents=True)
     assert ranges.range_summary(rng, _EMPTY_INVENTORY, [])["comp_defined"] is True
 
-
 def test_deploy_phase_records_how_far_the_deploy_got(tmp_path):
     """Verify/Reset need boxes; boxes arrive at phase 4 — the range must say how far it got.
 
     A deploy that died before phase 4 offered both actions on the range page, and each
     click answered with a run of meaningless check failures (2026-11-06 audit).
     """
-    _workspace(tmp_path, "run-p2", vms=True)  # records the engine VM only, no last_phase
+    _workspace(tmp_path, "run-p2", vms=True)
     run = _rec("run-p2", "deploy", state="failed", rc=1, created=1, run_dir=tmp_path / "run-p2")
     run["stage"] = "phase 2/8 prepare_engine"
     rng = _range_of(run)
     assert rng["deploy_phase"] == 2
     assert ranges.range_summary(rng, _EMPTY_INVENTORY, [])["deploy_phase"] == 2
-
 
 def test_deploy_phase_prefers_the_further_of_run_stage_and_estate_document(tmp_path):
     """Two local records of the same fact: the estate document may lead the run row."""
@@ -838,12 +761,10 @@ def test_deploy_phase_prefers_the_further_of_run_stage_and_estate_document(tmp_p
     run["stage"] = "phase 3/8 repair_sweep"
     assert _range_of(run)["deploy_phase"] == 5
 
-
 def test_deploy_phase_is_none_when_nothing_says(tmp_path):
     """An old workspace or a scrim origin: absent, not zero — the caller falls back."""
     _workspace(tmp_path, "run-px")
     assert _range_of(_rec("run-px", "deploy", created=1, run_dir=tmp_path / "run-px"))["deploy_phase"] is None
-
 
 def test_an_orphaned_destroy_is_re_queued_into_the_same_workspace(tmp_path):
     """A teardown killed between tiers leaves the range half destroyed and nobody retries it.

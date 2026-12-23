@@ -14,16 +14,9 @@ from dashboard import comps_api, estate
 
 IN_FLIGHT = ("queued", "running", "pausing", "paused")
 
-# `phase 4/8 golden_set`-style stamps: the runner's stage string for a deploy run. The
-# estate document records the same fact as `last_phase`; whichever is further wins.
 _PHASE_IN_STAGE = re.compile(r"phase\s+(\d+)\s*/\s*\d+", re.IGNORECASE)
 
-# The actions that cannot build infrastructure. `plan` renders a definition and `verify` inspects
-# an existing range; a workspace whose ONLY runs are these never held a range, so it must not get a
-# board card that later reports `failed` and sends the operator hunting VMs that never existed
-# (2026-11-06 audit). Everything else — deploy, scrim, destroy, lifecycle — is a range.
 NON_PROVISIONING_ACTIONS = ("plan", "verify")
-
 
 def range_key(run):
     """The workspace path that identifies a run's range."""
@@ -32,11 +25,9 @@ def range_key(run):
           or (Path(run["run_dir"]) / "comp"))
     return str(Path(ws).resolve())
 
-
 def range_id(key):
     """A stable opaque URL identity; workspace aliases resolve to the same range."""
     return "range-" + hashlib.sha256(str(Path(key).resolve()).encode()).hexdigest()[:16]
-
 
 def has_vms(key):
     """Whether the workspace still records VM infrastructure of its own.
@@ -55,7 +46,6 @@ def has_vms(key):
     """
     return any(row.get("kind") not in estate.KEPT_KINDS for row in estate.vms(Path(key)))
 
-
 def reclaimable_templates(key, state, kept=None):
     """Whether a FULL teardown may still act on a retired range's kept templates.
 
@@ -66,7 +56,6 @@ def reclaimable_templates(key, state, kept=None):
     """
     kept = estate.kept_vms(Path(key)) if kept is None else kept
     return state == "retired" and bool(kept) and not has_vms(key)
-
 
 def retired_by(runs):
     """The newest run of these that ended rc=0 having torn the range down, or None.
@@ -83,7 +72,6 @@ def retired_by(runs):
     return next((r for r in runs
                  if r["action"] in ("destroy", "scrim") and r["returncode"] == 0), None)
 
-
 def _still_building(run):
     """Whether this in-flight run still owns the build (so the range is `building`).
 
@@ -95,29 +83,18 @@ def _still_building(run):
         return str(run.get("stage") or "") in ("", "queued", "deploy")
     return True
 
-
 def range_state(key, runs, recorded=None, retired=False, origin_failed=False):
     if any(r["state"] in IN_FLIGHT and _still_building(r) for r in runs):
         return "building"
     if recorded is None:
         recorded = has_vms(key)
     if recorded:
-        # A deploy that FAILED and left its engine VM + bridge behind is not `live`: those
-        # VMs exist BECAUSE the build died, and calling the range live hid the one action
-        # that clears them (2026-11-06: run-90f48b3a failed at phase 3, its range reported
-        # live, and every later deploy refused at preflight on vmid 1420 / bridge vmbr121).
-        # Report `failed` with the leftover inventory still attached; a range that really
-        # completed (the estate document says seeded or last_phase 8) keeps `live`.
         return "live" if not origin_failed else "failed"
     if retired:
         return "retired"
     if any(r["action"] == "destroy" for r in runs):
-        # Every destroy ended rc!=0: an incomplete teardown may have left resources the
-        # estate never owned (red01 and its LLM key), so the board must show it rather than
-        # call it failed.
         return "teardown_failed"
     return "failed"
-
 
 def _phase_reached(origin, key, flat=None):
     """The furthest deploy phase this range's OWN records show (1..8), or None.
@@ -138,27 +115,16 @@ def _phase_reached(origin, key, flat=None):
         phases.append(int(last))
     return max(phases) if phases else None
 
-
 def range_view(key, runs, reclaim=None):
     origin = next((r for r in runs if r["action"] in ("deploy", "scrim")
                    and str((Path(r["run_dir"]) / "comp").resolve()) == key), None)
     retiring = retired_by(runs)
-    # The range's own records of how far its deploy got, read once: `last_phase` feeds
-    # deploy_phase below, `seeded` says the build effectively finished even if the run row
-    # came back non-zero (an operator completed it by hand, a late phase-only crash).
     flat = estate.load_flat(key)
-    # A failed deploy only poisons a range when it never went on to complete: the estate
-    # document is the completion authority, not the exit code alone.
     completed = bool(flat.get("seeded")) or (
         isinstance(flat.get("last_phase"), (int, float))
         and not isinstance(flat.get("last_phase"), bool) and flat["last_phase"] >= 8)
     origin_failed = bool(origin and origin.get("state") in ("failed", "cancelled")
                          and not completed)
-    # A range reclaimed by `destroy-competition.py --orphan-comp/--orphan-run` is retired in
-    # the store: its workspace document still lists the VMs a teardown never got to forget, so
-    # the recorded inventory must not win (the board kept a phantom `live` for crimson-relay
-    # range-b289904cf2d5ccdf while a Proxmox sweep found zero tagged VMs). A failed deploy, in
-    # contrast, still OWNS its leftovers: destroy must be able to reach that workspace.
     live_vms = has_vms(key)
     recorded = live_vms and reclaim is None
     state = range_state(key, runs, recorded, retired=bool(retiring or reclaim),
@@ -169,65 +135,33 @@ def range_view(key, runs, reclaim=None):
         "key": key,
         "comp_id": runs[0]["comp_id"],
         "state": state,
-        # A retire record confirms the workspace was reclaimed, but the estate document is
-        # the liveness authority (F-071): if it still lists VMs, say so instead of letting
-        # `state: retired` read like a clean teardown.
         "retired_but_live": bool(reclaim and live_vms),
-        # The platform is the run's own record (one range, one platform): a gcp range has a
-        # project/zone endpoint and no Proxmox nodes, so the board must know which it is.
         "platform": flat.get("platform") or "proxmox",
         "endpoint": flat.get("deployed_endpoint"),
-        # `live` means "this range still has a claim on the estate": a failed deploy holding
-        # leftover VMs stays on the board (its leftovers collide with every later deploy),
-        # while a failed range that owns nothing drops off.
         "live": state in ("building", "live", "teardown_failed") or (state == "failed" and recorded),
-        # A deploy still owns this range: its engine may answer /api/engine but the range is
-        # not ready to drive. The board, the range page and the run page all gate their
-        # competition controls on this one recorded fact instead of guessing from `building`
-        # (which also covers verify/redeploy/delete_team, none of which means "not ready").
         "deploying": any(run.get("action") == "deploy" and run.get("state") in IN_FLIGHT
                          for run in runs),
-        # Its mirror: a destroy removes the VMs every other range action needs, so the
-        # surfaces disable them from this fact instead of re-deriving it from run lists.
         "tearing_down": any(run.get("action") == "destroy" and run.get("state") in IN_FLIGHT
                             for run in runs),
-        # Any operation other than a scrim means the range is moving: the engine may answer,
-        # but the workspace is mid-write. One fact for the bar, the headers, Teams, the bell
-        # and the competition panel to gate on. A scrim is excluded because it deploys and
-        # runs the competition itself — its range is exactly where scoring controls belong.
         "settled": not any(run.get("state") in IN_FLIGHT and run.get("action") != "scrim"
                            for run in runs),
         "deploy_state": origin.get("state") if origin else None,
         "deploy_failed": bool(origin and origin.get("state") in ("failed", "cancelled")),
-        # How far the deploy actually got (see _phase_reached): the page gates Verify/Reset
-        # on this so a deploy that died before the boxes existed cannot offer actions that
-        # only fail against them.
         "deploy_phase": _phase_reached(origin, key, flat=flat),
-        # The recorded infrastructure is what the range's engine address and its recovery
-        # actions hang on, so every view of a range carries it.
         "has_recorded_vms": recorded,
-        # `--teams-only` leaves these behind ON PURPOSE; they are not infrastructure, but a
-        # full teardown is still allowed to reclaim them (reclaimable_templates below).
         "kept_templates": [{"kind": row.get("kind"), "name": row.get("name"),
                             "node": row.get("node"), "vmid": row.get("vmid")}
                            for row in kept],
         "reclaimable_templates": reclaimable_templates(key, state, kept=kept),
-        # A non-retired range whose workspace vanished from disk. Reported, never inferred
-        # into a different state: the board must show the loss instead of dropping the range.
         "workspace_missing": state != "retired" and not Path(key).is_dir(),
         "retired_by": retiring["id"] if retiring else (reclaim or {}).get("by"),
         "retired_at": (retiring["ended_at"] if retiring else (reclaim or {}).get("created_ts")),
         "deploy_run_id": origin["id"] if origin else None,
         "engine_ref": origin.get("engine_ref") if origin else None,
-        # The commit the deploy actually cut, not the ref it asked for: a stale fetch used to
-        # execute an older revision while the record said `main` (known-issues: provenance).
         "engine_head": origin.get("engine_head") if origin else None,
-        # The RANGE's own deploy/scrim run: a destroy's params.teams is a form default,
-        # which is how a 1-team range showed "2 teams" on the board.
         "teams": (origin.get("params") or {}).get("teams") if origin else None,
         "runs": runs,
     }
-
 
 def build_ranges(store):
     """Every range, newest run first.
@@ -240,19 +174,15 @@ def build_ranges(store):
     """
     reclaimed = store.list_range_retires()
     grouped = {}
-    for run in store.list_runs():  # newest first
+    for run in store.list_runs():
         grouped.setdefault(range_key(run), []).append(run)
     out = []
     for key, runs in grouped.items():
-        # A workspace whose only runs are inspection actions (plan/verify) never held
-        # infrastructure. Anything else — a deploy, a destroy, a lifecycle action, an in-flight
-        # run — is a range, including a failed one the board must show.
         inspection_only = all(r["action"] in NON_PROVISIONING_ACTIONS for r in runs)
         if inspection_only and not any(r["state"] in IN_FLIGHT for r in runs):
             continue
         out.append(range_view(key, runs, reclaimed.get(key)))
     return sorted(out, key=lambda r: r["runs"][0]["created_at"], reverse=True)
-
 
 _RUN_FIELDS = ("id", "action", "state", "stage", "returncode", "created_at", "started_at",
                "ended_at", "engine_head", "verdict", "score", "evidence_key",
@@ -261,7 +191,6 @@ _PARAM_FIELDS = ("teams", "team", "boxes", "mode", "comp_dir", "_destroy_comp_di
                  "engine_node", "team_node", "engine_mgmt_ip", "team_identifiers",
                  "scoring_vmid", "start_after_deploy", "auto_reclaim", "platform",
                  "submitted_by")
-
 
 def run_view(run, detail=False):
     """Named public fields only: arbitrary params, driver errors and extra_args may be secret.
@@ -278,17 +207,14 @@ def run_view(run, detail=False):
         view["params"] = {field: params[field] for field in _PARAM_FIELDS if field in params}
     return view
 
-
 def requests_for_range(rng, requests):
     """Requests belong to a workspace, not every concurrent range of the competition."""
     return [req for req in requests
             if req.get("comp_id") == rng["comp_id"]
             and str(Path(req["range_key"]).resolve()) == rng["key"]]
 
-
 def origin_run(rng):
     return next((run for run in rng["runs"] if run["id"] == rng["deploy_run_id"]), None)
-
 
 def range_summary(rng, inventory, requests):
     """Cheap local facts only: no engine polling, credentials or full run histories."""
@@ -314,8 +240,6 @@ def range_summary(rng, inventory, requests):
     state = estate.load_flat(rng["key"])
     platform = state.get("platform") or "proxmox"
     endpoint = state.get("deployed_endpoint") or ""
-    # A gcp range's endpoint is its identity (`gcp://<project>/<zone>`), so the board can
-    # label where the range lives without knowing the catalog.
     gcp = None
     if platform == "gcp" and endpoint.startswith("gcp://"):
         project, _, zone = endpoint[len("gcp://"):].partition("/")
@@ -328,14 +252,8 @@ def range_summary(rng, inventory, requests):
         "endpoint": endpoint or None,
         **({"gcp": gcp} if gcp else {}),
         "deployed_at": origin.get("created_at") if origin else None,
-        # Recorded workspace flags, not an engine observation: scoring state reaches
-        # the board only through scoring_cache's cached background poll.
         "event": {flag: bool(state.get(flag)) for flag in ("seeded", "hold_start", "ended")},
-        # An address recorded in a workspace whose VMs are gone is not a reachable engine:
-        # publishing it as a link is how a torn-down range kept offering a scoreboard.
         "links": credentials(state, engine_ip if rng["has_recorded_vms"] else None)["links"],
-        # A range outlives its competition's definition: the UI must not link to a page
-        # that only 404s.
         "comp_defined": (comps_api.COMPS / rng["comp_id"]).is_dir(),
         "degradations": inventory["deploy"]["degradations"],
         "pending_requests": sum(req["status"] == "pending" for req in requests),
@@ -356,9 +274,7 @@ def range_summary(rng, inventory, requests):
         pass
     return summary
 
-
 def build_range_board(store):
-    # Resolve the ledger once. The inventory projector must not call build_ranges per row.
     from dashboard.inventory import build_inventory
     from dashboard import scoring_cache
 
@@ -369,16 +285,12 @@ def build_range_board(store):
     for rng in ranges:
         summary = range_summary(rng, build_inventory(store, rng["runs"][0], rng=rng),
                                 requests_for_range(rng, requests))
-        # Live scoring is a cached background observation (scoring_cache): the board
-        # request itself stays local and instant, and a range without recorded VMs
-        # has no engine to ask, so it carries None rather than "unreachable".
         summary["scoring"] = scoring_cache.snapshot(rng) if rng["live"] else None
         if rng["live"]:
             live_keys.add(rng["key"])
         board.append(summary)
     scoring_cache.prune(live_keys)
     return board
-
 
 def range_detail(store, rng):
     from dashboard.inventory import build_inventory

@@ -19,7 +19,6 @@ REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO.parent / "tezcatlipoca"
 HAVE_ENGINE = (ENGINE / "estate" / "state.py").is_file()
 
-
 @unittest.skipIf(not HAVE_ENGINE, "no sibling ../tezcatlipoca engine checkout")
 class EstateParityTest(unittest.TestCase):
     @classmethod
@@ -79,12 +78,10 @@ class EstateParityTest(unittest.TestCase):
                     "engine_mgmt_ip", "deployed_endpoint", "degradations", "teams",
                     "assume_breach", "engine_template_vmid", "golden_template_ids"):
             self.assertIn(key, flat, key)
-        # ...and the resource list the range/inventory projections need
         kinds = [row["kind"] for row in dash_estate.resources(self.ws)]
         self.assertEqual(kinds, ["bridge", "engine", "team_box", "golden", "engine_template"])
         self.assertEqual([r["vmid"] for r in dash_estate.vms(self.ws)], [1000, 1332, 1150, 1140])
         self.assertEqual(dash_estate.teardown(self.ws)["run_id"], "run-down")
-
 
 if __name__ == "__main__":
     unittest.main()

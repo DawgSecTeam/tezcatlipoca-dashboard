@@ -22,11 +22,10 @@ from dashboard.runner import RunRefused
 
 log = logging.getLogger(__name__)
 
-
 def build_mcp(manager):
     mcp = MCPServer("tezcatlipoca-dashboard")
     store, bus = manager.store, manager.bus
-    pumps = {}  # (session_id, run_id) -> task
+    pumps = {}
 
     def _summary(comp_dir):
         compfile = (comp_dir / "Compfile").read_text() if (comp_dir / "Compfile").exists() else ""
@@ -57,8 +56,6 @@ def build_mcp(manager):
     def get_comp(comp_id: str) -> dict:
         """One competition's summary plus its box/service/misconfig counts."""
         manager.ensure_repos()
-        # The id is path-joined onto the competitions checkout: a separator or `..` read a
-        # competition from OUTSIDE the checkout (the REST routes already regex-guard it).
         if not COMP_ID_RE.match(comp_id):
             raise ToolError(f"invalid competition id: {comp_id!r}")
         comp_dir = manager.comps_repo / comp_id
@@ -90,8 +87,6 @@ def build_mcp(manager):
         block and management address, which is what lets two ranges of one competition
         coexist on a single node. Returns the run record."""
         p = dict(params or {})
-        # Defaults, not overrides: an explicit params entry (a redeploy's teams selector, a
-        # pinned scoring vmid) must survive the tool's own argument defaults.
         for key, val in (("teams", teams), ("platform", platform),
                          ("scoring_vmid", scoring_vmid),
                          ("team_identifiers", team_identifiers),
@@ -100,23 +95,17 @@ def build_mcp(manager):
                          ("nodes", [str(n) for n in nodes] if nodes else None)):
             if val:
                 p.setdefault(key, val)
-        # Attribution (F-067): the /mcp request rides the same BearerAuth middleware, which
-        # records the authenticated client on the request the transport attaches. A caller-
-        # supplied name is dropped, never trusted: attribution is the transport's to give.
         p.pop("submitted_by", None)
         try:
             request = ctx.request_context.request if ctx is not None else None
         except (AttributeError, ValueError):
-            request = None      # a directly-invoked tool, or a transport with no request meta
+            request = None
         client = getattr(getattr(request, "state", None), "client_name", "")
         if client:
             p["submitted_by"] = client
         try:
             return manager.submit(comp_id, action, engine_ref, p)
         except RunRefused as e:
-            # ToolError, not ValueError: the SDK only forwards a ToolError's own text to the
-            # client — anything else arrives as "Error executing tool submit_run" with the
-            # reason swallowed, so a refused overlap looked like a crash (2026-10-14).
             log.warning("refused MCP %s %s: %s", comp_id, action, e)
             raise ToolError(f"refused: {e}") from e
 
@@ -144,16 +133,12 @@ def build_mcp(manager):
         key = (id(ctx.session), run_id)
         if key in pumps:
             return f"already watching {run_id}"
-        # Subscribe BEFORE reading the cursor: anything published in between lands in the
-        # queue and the pump skips it by sequence number, so no event can fall in the gap.
         queue = bus.subscribe(run_id)
         snap = events.snapshot(store, run_id, since)
         for event in snap["events"]:
             await ctx.session.send_log_message(
                 level="info", data={"type": "run_event", "run_id": run_id, **event})
         if snap["closed"]:
-            # The run is over and the stream has nothing left to send: say so instead of
-            # holding the client on keepalives ("wait for the push" was a hang on a torn run).
             bus.unsubscribe(run_id, queue)
             terminal = next((e for e in reversed(snap["events"])
                              if events.is_terminal_event(e)), None)
@@ -165,9 +150,6 @@ def build_mcp(manager):
             _pump(ctx.session, run_id, queue, snap["next"], key))
         era = getattr(ctx.session, "protocol_version", "")
         if era in MODERN_PROTOCOL_VERSIONS:
-            # 2026-07-28 makes notifications/message a per-request opt-in riding the
-            # request's own stream, and connection-scoped emitters deliver nothing —
-            # the SDK drops the pump's sends silently. Say so instead of promising pushes.
             return (f"subscribed to {run_id} (replayed {len(snap['events'])} event(s)), but "
                     f"this session speaks {era}: the spec forbids connection-scoped "
                     "notifications, so stage pushes will NOT arrive. Reconnect with a "
@@ -215,9 +197,6 @@ def build_mcp(manager):
         if not run:
             raise ToolError(f"no such run: {run_id}")
         data = Path(run["log_path"]).read_bytes() if Path(run["log_path"]).exists() else b""
-        # F-217: the log can quote command lines or URLs carrying credentials (the driver
-        # banner printed them before TEZ_REDACT_CONSOLE). Redact line-by-line before
-        # returning — the MCP client must never receive a raw secret from the log file.
         text = data[since:].decode(errors="replace")
         redacted = "\n".join(diagnose.redact(line) for line in text.splitlines())
         return {"offset": len(data), "text": redacted}
@@ -243,10 +222,6 @@ def build_mcp(manager):
         return [{"path": str(p.relative_to(root)), "bytes": p.stat().st_size}
                 for p in sorted(root.rglob("*")) if p.is_file()]
 
-    # The question an operator actually asks an agent ("why did this fail?") answered from
-    # one local read: record + events + the run log's last whole lines, with the failing line
-    # quoted and its offset. It collapses the list_runs -> get_run -> get_run_log ->
-    # get_run_events -> get_artifacts chain into one call.
     @mcp.tool()
     def diagnose_run(run_id: str) -> dict:
         """Why a run failed or what it is doing: headline, first cause (the log line and its
@@ -275,15 +250,15 @@ def build_mcp(manager):
             while True:
                 event = await queue.get()
                 if event.get("seq", 0) <= since:
-                    continue                  # the subscribe replay already delivered it
+                    continue
                 since = event.get("seq", since)
                 await session.send_log_message(
                     level="info", data={"type": "run_event", "run_id": run_id, **event})
                 if events.is_terminal_event(event):
-                    return                    # the run is over: stop waiting for a next event
+                    return
         except asyncio.CancelledError:
             pass
-        except Exception:  # a dead session must never kill the run or the service
+        except Exception:
             log.warning("MCP event pump for %s stopped", run_id, exc_info=True)
         finally:
             if key is not None:

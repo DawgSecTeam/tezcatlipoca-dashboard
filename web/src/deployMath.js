@@ -1,4 +1,3 @@
-// The engine derives every team box's vmid as `200 + identifier*10 + boxIndex`.
 export function derivedBoxVmids(identifiers, teams, boxCount) {
   const ids = String(identifiers || '').split(',').map((s) => s.trim()).filter(Boolean).map(Number)
   const n = Number(teams) || 0

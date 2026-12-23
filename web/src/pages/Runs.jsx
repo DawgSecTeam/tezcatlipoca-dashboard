@@ -1,5 +1,3 @@
-// Every run the service has executed: filterable table plus a detail drawer with the
-// stage timeline, event list, live log and collected artifacts.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
@@ -114,7 +112,6 @@ function matchesSearchRun(r, parts) {
   return true
 }
 
-// Retries repeat: N quick identical terminal runs collapse into one expandable group row.
 function collapseRuns(rows) {
   const groups = []
   for (const r of rows) {

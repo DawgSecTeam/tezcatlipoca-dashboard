@@ -20,13 +20,11 @@ except ImportError:
 REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO.parent / "tezcatlipoca"
 
-
 def _load_server():
     spec = importlib.util.spec_from_file_location("comps_api", REPO / "dashboard" / "comps_api.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
-
 
 @unittest.skipIf(TestClient is None, "fastapi/httpx not installed")
 @unittest.skipIf(not (ENGINE / "common").is_dir(), "no sibling ../tezcatlipoca engine checkout")
@@ -102,11 +100,9 @@ class CompsRoutesTest(unittest.TestCase):
         r = self.client.put("/api/nodes", json={"nodes": [moved]})
         self.assertEqual(r.status_code, 400)
         self.assertIn("changed its endpoint", r.json()["detail"])
-        # Neither the failure nor any nodes read leaks the token back to the caller.
         self.assertNotIn("estate-token", json.dumps(self.client.get("/api/nodes").json()))
         self.assertEqual(self.client.get("/api/nodes").json()["nodes"][0]["endpoint"],
                          "https://node-a.example:8006")
-        # The explicit reuse confirmation is the only way a changed host keeps it.
         r = self.client.put("/api/nodes", json={"nodes": [moved], "confirm_token_reuse": True})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertNotIn("estate-token", json.dumps(self.client.get("/api/nodes").json()))
@@ -118,13 +114,10 @@ class CompsRoutesTest(unittest.TestCase):
         node = {"name": "node-a", "endpoint": "https://node-a.example:8006", "node": "pve1",
                 "datastore": "store-a", "token": "sec"}
         self.client.put("/api/nodes", json={"nodes": [node]})
-        # GET serves the recorded result; the fake endpoint is never dialed by a page read.
         self.assertIsInstance(self.client.get("/api/nodes").json()["health"], dict)
-
 
 if __name__ == "__main__":
     unittest.main()
-
 
 @unittest.skipIf(TestClient is None, "fastapi/httpx not installed")
 @unittest.skipIf(not (ENGINE / "common").is_dir(), "no sibling ../tezcatlipoca engine checkout")
@@ -149,7 +142,7 @@ class MissingCheckoutTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.server = _load_server()
-        self.server.COMPS = root / "competitions"   # deliberately never created
+        self.server.COMPS = root / "competitions"
         self.client = TestClient(self.server.app)
 
     def test_comps_names_the_missing_checkout_instead_of_500ing(self):

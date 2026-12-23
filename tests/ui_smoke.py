@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Synthetic UI smoke server. Run with the repository's Python; never uses real ranges.
 
 URL http://127.0.0.1:8791, bearer token range-ui-smoke. Serves the actual built web/dist.
@@ -16,13 +15,10 @@ import time
 from unittest.mock import patch
 import uuid
 
-# Direct execution needs the repository root, not tests/, on the module path.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
 
 def build_fixture_app(root, patches):
     root = Path(root)
-    # Do not load service.py/.env or inherit any service/engine configuration.
     for name in list(os.environ):
         if name.startswith("TEZ_"):
             os.environ.pop(name)
@@ -127,7 +123,6 @@ def build_fixture_app(root, patches):
         engines[str(ws)] = (None if lifecycle == "unavailable" else
                             {"competition_started": lifecycle != "ready",
                              "running": lifecycle == "running",
-                             # A scoring clock has rounds on it; a ready one does not.
                              **({"last_round": {"ID": 12, "StartTime": "2026-10-20T09:00:00Z",
                                                 "Checks": None, "SLAs": None}}
                                 if lifecycle in ("running", "paused") else {})})
@@ -185,9 +180,6 @@ def build_fixture_app(root, patches):
 
     for method, replacement in (("ensure_repos", lambda self: None),
                                 ("refresh_comps", lambda self: None), ("_run", blocked),
-                                # The synthetic building/paused-build scenarios are rows with
-                                # no worker by construction; startup reconciliation would fail
-                                # exactly the states this fixture exists to render.
                                 ("reconcile_orphans", lambda self: []),
                                 ("submit", submit), ("cancel", state_stub("cancelled")),
                                 ("pause", state_stub("paused")), ("resume", state_stub("running"))):
@@ -198,7 +190,6 @@ def build_fixture_app(root, patches):
     app = create_app()
     app.state.fixture_ranges = ranges.build_ranges(store)
     return app
-
 
 def main():
     import uvicorn
@@ -211,7 +202,6 @@ def main():
         print(f"Synthetic-only UI smoke: http://127.0.0.1:{args.port} | bearer range-ui-smoke | data {root}",
               flush=True)
         uvicorn.run(app, host="127.0.0.1", port=args.port)
-
 
 if __name__ == "__main__":
     main()

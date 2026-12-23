@@ -1,6 +1,3 @@
-// Range overview command deck: scoring lifecycle controls paired side-by-side with
-// external tools and revealable credentials. Rendered as two balanced cards on Overview
-// so non-overview tabs (Teams, Infrastructure, Activity, Evidence) get full viewport height.
 import { useRef, useState } from 'react'
 import { api } from '../api'
 import { Button, Card, ErrorBanner, Spinner } from './ui'
@@ -87,7 +84,6 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
-      {/* Scoring lifecycle card */}
       <Card as="section" className="flex min-w-0 flex-col justify-between p-5" aria-label="Scoring" role="region">
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -128,7 +124,6 @@ export default function RangeCommandBar({ range, competition, onSubmitted, disab
         </div>
       </Card>
 
-      {/* External tools & credentials card */}
       <Card as="section" className="flex min-w-0 flex-col justify-between p-5" aria-label="Tools and credentials" role="region">
         <div>
           <span className="label">Tools & access</span>

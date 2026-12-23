@@ -31,7 +31,6 @@ describe('range presentation', () => {
     expect(gcp.platform).toBe('gcp')
     expect(gcp.endpoint).toBe('gcp://proj/us-central1-a')
     expect(gcp.gcp).toEqual({ project: 'proj', zone: 'us-central1-a' })
-    // A pre-split workspace records no platform; it is a proxmox range.
     expect(detailSummary({ ...base, inventory: {} }).platform).toBe('proxmox')
   })
   it('never claims recorded VMs the inventory does not show', () => {
@@ -80,7 +79,6 @@ describe('range presentation', () => {
     for (const action of ['deploy', 'start', 'freeze', 'resume', 'end', 'destroy']) {
       expect(scoringChip({ ...base, active_runs: [{ id: 'x', action, state: 'running' }], scoring })).toBeNull()
     }
-    // verify and a box reset do not move the clock, so their observation is still current
     expect(scoringChip({ ...base, active_runs: [{ id: 'v', action: 'verify', state: 'running' }], scoring }).label).toBe('Ready to start')
     expect(scoringChip({ ...base, scoring }).label).toBe('Ready to start')
   })
@@ -93,8 +91,6 @@ describe('reconcileBoard: the run queue outranks a cached board observation', ()
       { id: 'run-a', action: 'deploy', state: 'running' },
       { id: 'run-b', action: 'verify', state: 'running' },
     ])]
-    // The driver for run-a exited while the board's background poll was stale; run-b is
-    // genuinely held.
     const out = reconcileBoard(board, [
       { id: 'run-a', state: 'succeeded' },
       { id: 'run-b', state: 'paused' },

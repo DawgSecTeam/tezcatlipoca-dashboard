@@ -9,13 +9,11 @@ import pytest
 
 from dashboard import config, nodes
 
-
 @pytest.fixture(autouse=True)
 def _data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
     nodes._health.clear()
     return tmp_path
-
 
 def _node(name="node-a", **kw):
     base = {"name": name, "endpoint": "https://node-a.example:8006", "node": "pve1",
@@ -24,7 +22,6 @@ def _node(name="node-a", **kw):
     base.update(kw)
     return base
 
-
 def test_saved_catalog_is_0600_and_masks_tokens():
     nodes.save([_node()], {})
     assert stat.S_IMODE(nodes.catalog_path().stat().st_mode) == 0o600
@@ -32,13 +29,11 @@ def test_saved_catalog_is_0600_and_masks_tokens():
     assert view["nodes"][0]["has_token"] is True
     assert "token" not in view["nodes"][0]
 
-
 def test_resaving_a_masked_catalog_keeps_the_stored_token():
     nodes.save([_node()], {})
     masked = [{**n, "token": ""} for n in nodes.view(nodes.load())["nodes"]]
     nodes.save(masked, {})
     assert nodes.load()["nodes"][0]["token"].endswith("secret")
-
 
 def test_run_list_carries_token_env_names_never_values():
     nodes.save([_node()], {"strategy": "capacity-fill"})
@@ -48,12 +43,10 @@ def test_run_list_carries_token_env_names_never_values():
     assert "secret" not in json.dumps(run)
     assert run["balancing"] == {"strategy": "capacity-fill"}
 
-
 def test_run_list_passes_a_node_tls_pin_to_the_engine():
     nodes.save([_node(tls_fingerprint="AA:BB:CC")], {})
     run = nodes.run_list(nodes.load(), ["node-a"])
     assert run["nodes"][0]["tls_fingerprint"] == "AA:BB:CC"
-
 
 def test_run_list_refuses_unknown_and_tokenless_nodes():
     nodes.save([_node()], {})
@@ -63,7 +56,6 @@ def test_run_list_refuses_unknown_and_tokenless_nodes():
     with pytest.raises(ValueError, match="without an API token"):
         nodes.run_list(nodes.load(), ["bare"])
 
-
 def test_token_env_hands_every_catalog_token_to_a_run():
     nodes.save([_node(), _node("node-b", endpoint="https://node-b.example:8006",
                                datastore="store-b", token="other")], {})
@@ -71,15 +63,11 @@ def test_token_env_hands_every_catalog_token_to_a_run():
     assert env == {"TEZ_NODE_TOKEN_NODE_A": "terraform@pam!comp-automation=secret",
                    "TEZ_NODE_TOKEN_NODE_B": "other"}
 
-
 def test_save_refuses_incomplete_or_duplicate_nodes():
     with pytest.raises(ValueError, match="missing 'endpoint'"):
         nodes.save([_node(endpoint="")], {})
     with pytest.raises(ValueError, match="duplicate node name"):
         nodes.save([_node(), _node()], {})
-
-
-# ── F-068: an endpoint edit must never silently re-use the stored estate token ──────────
 
 def test_a_changed_endpoint_refuses_to_reuse_the_stored_token():
     nodes.save([_node()], {})
@@ -89,12 +77,10 @@ def test_a_changed_endpoint_refuses_to_reuse_the_stored_token():
     assert saved["endpoint"] == "https://node-a.example:8006"
     assert saved["token"].endswith("secret")
 
-
 def test_a_changed_endpoint_takes_a_token_supplied_for_the_new_host():
     nodes.save([_node()], {})
     nodes.save([_node(endpoint="https://other.example:8006", token="new-token")], {})
     assert nodes.load()["nodes"][0]["token"] == "new-token"
-
 
 def test_a_changed_endpoint_can_reuse_explicitly(caplog):
     nodes.save([_node()], {})
@@ -104,14 +90,10 @@ def test_a_changed_endpoint_can_reuse_explicitly(caplog):
     assert nodes.load()["nodes"][0]["token"].endswith("secret")
     assert any("confirm_token_reuse" in rec.message for rec in caplog.records)
 
-
 def test_a_same_host_update_still_keeps_the_stored_token():
     nodes.save([_node()], {})
     nodes.save([_node(endpoint="https://node-a.example:8006/", token="")], {})
     assert nodes.load()["nodes"][0]["token"].endswith("secret")
-
-
-# ── F-072: node health probe + recorded last-ok/last-error ─────────────────────────────
 
 def test_probe_checks_reachability_without_sending_the_node_token():
     seen = {}
@@ -137,8 +119,7 @@ def test_probe_checks_reachability_without_sending_the_node_token():
         server.shutdown()
     assert (ok, error) == (True, "")
     assert seen["path"] == "/api2/json/version"
-    assert seen["auth"] is None  # the probe must not paint the estate token on the wire
-
+    assert seen["auth"] is None
 
 def test_probe_counts_an_authorization_status_as_alive():
     class Handler(BaseHTTPRequestHandler):
@@ -158,11 +139,9 @@ def test_probe_counts_an_authorization_status_as_alive():
         server.shutdown()
     assert (ok, error) == (True, "")
 
-
 def test_probe_reports_an_unreachable_endpoint():
     ok, error = nodes._probe(_node(endpoint="http://127.0.0.1:1"))
     assert ok is False and error
-
 
 def test_health_records_last_ok_and_last_error(monkeypatch):
     probes = {"https://a.example:8006": (True, ""),
@@ -177,14 +156,12 @@ def test_health_records_last_ok_and_last_error(monkeypatch):
     assert health["b"]["ok"] is False and health["b"]["last_ok"] is None
     assert health["b"]["last_error"] == "URLError: unreachable"
 
-    # A later failure keeps the earlier success time, so "last seen healthy" survives.
     ok_at = health["a"]["last_ok"]
     monkeypatch.setattr(nodes, "_probe", lambda n: (False, "HTTPError: 401"))
     health = nodes.health(refresh=True)
     assert health["a"]["ok"] is False
     assert health["a"]["last_ok"] == ok_at
     assert health["a"]["last_error"] == "HTTPError: 401"
-
 
 def test_health_reads_the_recorded_result_without_probing(monkeypatch):
     calls = []

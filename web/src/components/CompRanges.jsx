@@ -1,5 +1,3 @@
-// The competition's ranges: active ranges surface immediately; retired/failed history folds
-// into a disclosure so a competition with dozens of past runs does not bury the overview.
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'

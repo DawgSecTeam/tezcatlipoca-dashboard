@@ -19,9 +19,7 @@ from fastapi import HTTPException
 
 from dashboard import comps_api, estate, ranges
 
-# The document's resource kind for a non-VM record.
 _BRIDGE_KIND = "bridge"
-
 
 def build_inventory(store, run, rng=None):
     """Project local inventory; an already-resolved range avoids rebuilding the ledger."""
@@ -29,25 +27,18 @@ def build_inventory(store, run, rng=None):
     ws = Path(key)
     if rng is None:
         rng = next((r for r in ranges.build_ranges(store) if r["key"] == key), None)
-    # The flat view is the deploy facts (last_phase, endpoint, seeded, …), from the document.
     state = estate.load_flat(ws)
     document = estate.document(ws)
     boxes = _snapshot_boxes(ws, document, run["comp_id"])
     resources = estate.resources(ws)
     identifiers = _team_identifiers(ws, state)
-    # One range runs one platform, recorded by the engine in the document's identity; a
-    # document without one is a pre-split proxmox range.
     platform = state.get("platform") or "proxmox"
     teams = _teams_from_resources(resources, identifiers, _targets(state), boxes, platform)
     networks = _networks_from_resources(resources, identifiers, state, platform)
     machines = _machines_from_resources(resources, state, teams, ws, document, platform)
     return {
         "platform": platform,
-        # Mirrors /api/ranges minus its run history: the page already holds the run it is
-        # showing, and a range's whole history must not ride in on every inventory read.
         "range": {k: v for k, v in (rng or {"key": key}).items() if k != "runs"},
-        # A workspace that vanished is a lost range, not an empty deploy: surface it here too
-        # so the run page and the board read the same fact.
         "workspace_missing": bool((rng or {}).get("workspace_missing", not ws.is_dir())),
         "deploy": {
             "last_phase": state.get("last_phase"),
@@ -64,13 +55,11 @@ def build_inventory(store, run, rng=None):
                    "networks": len(networks)},
     }
 
-
 def _json(path, default):
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return default
-
 
 def _snapshot_boxes(ws, document, comp_id):
     """Frozen deploy roster, then workspace snapshot, never today's edited definition first."""
@@ -83,7 +72,6 @@ def _snapshot_boxes(ws, document, comp_id):
         return [box for box in boxes if isinstance(box, dict)]
     return _comp_boxes(comp_id)
 
-
 def _comp_boxes(comp_id):
     """Fallback when the range has no snapshot of its box definitions."""
     try:
@@ -91,9 +79,6 @@ def _comp_boxes(comp_id):
         return [box for box in boxes if isinstance(box, dict)] if isinstance(boxes, list) else []
     except (HTTPException, OSError, ValueError):
         return []
-
-
-# ── v0.3.0: the estate document ─────────────────────────────────────────────────────────
 
 def _team_identifiers(ws, state):
     """team key -> subnet identifier.
@@ -114,7 +99,6 @@ def _team_identifiers(ws, state):
             return found
     return {}
 
-
 def _targets(state):
     """vm_name -> the deploy's frozen target row, for a box's assigned address.
 
@@ -123,7 +107,6 @@ def _targets(state):
     """
     rows = state.get("targets")
     return rows if isinstance(rows, dict) else {}
-
 
 def _teams_from_resources(resources, identifiers, targets, boxes, platform="proxmox"):
     """The recorded team boxes, grouped into the teams the roster names.
@@ -134,9 +117,6 @@ def _teams_from_resources(resources, identifiers, targets, boxes, platform="prox
     """
     by_identifier = {v: k for k, v in identifiers.items()}
     last_octet = {b["name"]: b.get("last_octet") for b in boxes if b.get("name")}
-    # The engine holds .1 of each team subnet on proxmox, but GCP's fabric owns .1 and the
-    # engine takes .2 (common/utils.engine_team_gateway); showing .1 on a gcp range points
-    # operators at the fabric gateway, not the engine.
     gateway = "2" if platform == "gcp" else "1"
     teams = {k: {"key": k, "identifier": v, "subnet": f"192.168.{v}.0/24",
                  "engine_ip": f"192.168.{v}.{gateway}", "boxes": []}
@@ -156,13 +136,10 @@ def _teams_from_resources(resources, identifiers, targets, boxes, platform="prox
             "vmid": row.get("vmid"),
             "ip": ip,
             "node": row.get("node") or target.get("node"),
-            # The document records ownership (vmid/tags), not power state: an absent value
-            # renders as "unknown", never as "stopped".
             "started": None,
             "tags": row.get("tags") or [],
         })
     return [teams[k] for k in sorted(teams, key=_team_order)]
-
 
 def _networks_from_resources(resources, identifiers, state, platform="proxmox"):
     if platform == "gcp":
@@ -186,12 +163,9 @@ def _networks_from_resources(resources, identifiers, state, platform="proxmox"):
                      else "satellite" if engine_node and node != engine_node
                      else "team"),
             "teams": [by_identifier[identifier]] if identifier in by_identifier else [],
-            # A bridge record carries no comment: the engine hands it to the Proxmox API
-            # (where it belongs), not to the state document.
             "comment": None,
         })
     return out
-
 
 def _gcp_networks(resources, identifiers):
     """GCP records the per-run VPC and its subnets by name (no bridge, no node): the last
@@ -223,7 +197,6 @@ def _gcp_networks(resources, identifiers):
                     "comment": comment})
     return out
 
-
 def _machines_from_resources(resources, state, teams, ws, document, platform="proxmox"):
     machines = {}
     engine = next((r for r in resources if r.get("kind") == "engine"), None)
@@ -231,8 +204,6 @@ def _machines_from_resources(resources, state, teams, ws, document, platform="pr
         machines["scoring_engine"] = {
             "name": engine.get("name"), "vmid": engine.get("vmid"),
             "node": engine.get("node"),
-            # estate.engine_setup.engine_ctx's own read: identity.engine_mgmt_ip, "" on a
-            # DHCP engine (which has no stable address to record here).
             "mgmt_ip": state.get("engine_mgmt_ip") or None,
             "team_ips": [t["engine_ip"] for t in teams],
         }
@@ -241,8 +212,6 @@ def _machines_from_resources(resources, state, teams, ws, document, platform="pr
         machines["red01"] = red01
     template = next((r for r in resources if r.get("kind") == "engine_template"), None)
     if platform == "gcp":
-        # A gcp engine template is an IMAGE; the recorded vmid is a synthetic unit id, not
-        # something a compute API resolves. The record's name is the image name.
         if template:
             machines["engine_template"] = {"name": template.get("name")}
     else:
@@ -259,8 +228,6 @@ def _machines_from_resources(resources, state, teams, ws, document, platform="pr
     else:
         goldens = state.get("golden_template_ids")
         if not goldens:
-            # The document's golden records are named `golden-<box>`; the flat map is richer
-            # (it survives the resource being forgotten) so it wins when present.
             goldens = {str(r["name"])[len("golden-"):]: r.get("vmid")
                        for r in resources
                        if r.get("kind") == "golden" and r.get("vmid")
@@ -271,17 +238,11 @@ def _machines_from_resources(resources, state, teams, ws, document, platform="pr
                                    else [{"vmid": vmid} for vmid in goldens])
     return machines
 
-
-# ── shared ──────────────────────────────────────────────────────────────────────────────
-
 def _team_order(key):
     return int(key[4:]) if key.startswith("team") and key[4:].isdigit() else 0
 
-
 def _fallback_ip(identifier, last_octet):
-    # common/targets.py's own rule (192.168.<team identifier>.<box last_octet>).
     return f"192.168.{identifier}.{last_octet}" if identifier and last_octet else None
-
 
 def _red01(ws, state, document):
     """red01's identity: the document's `red` section (current engine), else the comp's
@@ -296,7 +257,6 @@ def _red01(ws, state, document):
     ip = deploy.get("red_ip") or breach.get("red_ip")
     return {"vmid": vmid, "ip": ip} if vmid or ip else None
 
-
 def _yaml(path):
     try:
         text = path.read_text()
@@ -308,13 +268,9 @@ def _yaml(path):
     except ValueError:
         try:
             data = yaml.safe_load(text)
-        except yaml.YAMLError:  # a hand-edited config must not 500 the run page
+        except yaml.YAMLError:
             return {}
-    # A config that parses to a list or scalar is not a mapping: every caller reads named
-    # keys (`cfg.get("deploy")`), so a truthy non-dict used to crash with AttributeError.
-    # Degrade to {} instead (finding 219).
     return data if isinstance(data, dict) else {}
-
 
 def _teardown(document):
     """The teardown section's run id and step NAMES — the difference between a retired range
@@ -328,7 +284,5 @@ def _teardown(document):
     section = document.get("teardown") if isinstance(document.get("teardown"), dict) else {}
     done = section.get("done")
     if not isinstance(done, (list, dict, set, tuple)):
-        # `done` is a step list or a step->detail map; a scalar from a hand-edited document
-        # is not iterable, and list(5) / "red01" in 5 raised TypeError (finding 220).
         done = {}
     return {"run_id": section.get("run_id"), "done": list(done), "red01_done": "red01" in done}

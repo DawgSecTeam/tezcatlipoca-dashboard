@@ -12,10 +12,6 @@ export function infrastructureLabel(range) {
   return 'No infrastructure recorded'
 }
 
-// A degradation or run error is written by a driver for a log, not for a chip: it can be a
-// whole traceback, a JSON blob, or a urllib warning wrapped around the real failure. Pick the
-// line that actually says what broke and cap it, so "Needs attention" stays readable and one
-// bad record cannot cover the board.
 const ANSI = /\x1b\[[0-9;]*m/g
 const FAILURE_LINE = /(?:^|\s)[A-Za-z_][\w.]*Error(?::|$)/
 export function cleanMessage(value, max = 220) {
@@ -38,7 +34,7 @@ export function cleanMessage(value, max = 220) {
           steps].filter(Boolean).join(' — ')
         if (summary) text = summary
       }
-    } catch { /* not JSON after all */ }
+    } catch {}
   }
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean)
   const failure = [...lines].reverse().find((line) => FAILURE_LINE.test(line))
@@ -75,19 +71,11 @@ export function rangeIssues(range) {
 
 const ACTION_NAME = { deploy: 'Deploying', scrim: 'Scrim running', verify: 'Verifying', destroy: 'Tearing down', redeploy: 'Resetting boxes', delete_team: 'Removing a team', start: 'Starting competition', freeze: 'Pausing scoring', resume: 'Resuming scoring', end: 'Ending competition' }
 
-// Operations after which the cached scoring observation is guaranteed stale. A verify,
-// redeploy or team removal does not change the clock, so its chip stays.
 const SCORING_OPERATIONS = new Set(['deploy', 'start', 'freeze', 'resume', 'end', 'destroy'])
 
-// The board's cached engine observation (scoring_cache): what a card's scoring
-// chip says. Null when there is nothing to show — no poll, or the range is retired.
 export function scoringChip(range) {
   const scoring = range.scoring
   if (!scoring || range.state === 'retired') return null
-  // The cache lags a state change by up to its TTL, so during a deploy or a lifecycle
-  // operation it can still say "ready"/"scoring" while the card's hero says "Deploying" or
-  // "Starting competition". Two contradictory labels on one card is worse than one: the
-  // hero already names the operation, and the first poll after it lands tells the truth.
   if ((range.active_runs || []).some((run) => SCORING_OPERATIONS.has(run.action))) return null
   if (scoring.state === 'running') return { tone: 'active', label: scoring.round > 0 ? `Scoring · round ${scoring.round}` : 'Scoring' }
   if (scoring.state === 'paused') return { tone: 'muted', label: 'Scoring paused' }
@@ -96,9 +84,6 @@ export function scoringChip(range) {
   return { tone: 'danger', label: 'Engine unreachable' }
 }
 
-// The one line a card leads with: a problem, else the live operation, else cached
-// scoring, else pending requests, else the recorded state. Those recorded flags are
-// workspace records, not an engine observation — scoring above them is the poll.
 export function heroStatus(range) {
   const base = `/ranges/${range.id}`
   if (range.state === 'retired') return { kind: 'state', tone: 'muted', label: 'Retired', to: base }
@@ -116,8 +101,6 @@ export function heroStatus(range) {
   return { kind: 'state', tone: 'muted', label: infrastructureLabel(range), to: base }
 }
 
-// The one-line text status (comp page, deep links): the hero plus the run's held /
-// queued qualifier and stage, which a card shows through its progress bar instead.
 export function rangeStatus(range) {
   const hero = heroStatus(range)
   if (hero.kind !== 'operation') return hero
@@ -126,14 +109,6 @@ export function rangeStatus(range) {
   return { ...hero, label: `${hero.label}${held ? ' · held' : run.state === 'queued' ? ' · queued' : ''}`, detail: run.stage || '' }
 }
 
-// Reconcile the board's in-flight rows against the run queue (GET /api/runs).
-// The board poll is a BACKGROUND fetch: when its token went stale it kept serving the
-// last good observation, and a run stayed 'running' on the board after its process had
-// exited (2026-11-06 audit). The run queue is the truth for a run's state, so a board
-// row the queue reports terminal is dropped from `active_runs` (the card falls back to
-// its recorded-state hero), and rows the queue still carries take the queue's state.
-// A queue that never loaded (null) or lacks the run changes nothing — absence from the
-// queue is not proof, the queue may be filtered mid-load.
 export function reconcileBoard(board, queue) {
   if (!queue?.length) return board
   const stateById = new Map(queue.map((run) => [run.id, run]))
@@ -178,8 +153,6 @@ export function detailSummary(range) {
     ...range,
     has_recorded_vms: range.has_recorded_vms ?? ((inventory.counts?.boxes || 0) > 0 || !!inventory.machines?.scoring_engine?.vmid),
     counts: inventory.counts || {},
-    // The range's own platform record (one range, one platform); a pre-split workspace is
-    // proxmox. The inventory mirrors it so either source answers.
     platform: range.platform || inventory.platform || inventory.range?.platform || 'proxmox',
     endpoint: range.endpoint || inventory.range?.endpoint || inventory.deploy?.endpoint,
     gcp: range.gcp || inventory.range?.gcp,

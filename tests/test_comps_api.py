@@ -14,12 +14,11 @@ from unittest.mock import patch
 
 try:
     from fastapi.testclient import TestClient
-except ImportError:  # web UI deps are optional for the pipeline itself
+except ImportError:
     TestClient = None
 
 REPO = Path(__file__).resolve().parent.parent
 ENGINE = REPO.parent / "tezcatlipoca"
-
 
 def _load_server():
     spec = importlib.util.spec_from_file_location("comps_api", REPO / "dashboard" / "comps_api.py")
@@ -27,14 +26,13 @@ def _load_server():
     spec.loader.exec_module(mod)
     return mod
 
-
 @unittest.skipIf(TestClient is None, "fastapi/httpx not installed (pip install -r webui/requirements.txt)")
 @unittest.skipIf(not (ENGINE / "common").is_dir(), "no sibling ../tezcatlipoca engine checkout")
 class WebUIServerTest(unittest.TestCase):
     def setUp(self):
         sys.path.insert(0, str(ENGINE))
         sys.path.insert(0, str(ENGINE / "vendor" / "nakon"))
-        self.addCleanup(lambda: sys.path.remove(str(ENGINE / "vendor" / "nakon")))  # engine modules the routes call into
+        self.addCleanup(lambda: sys.path.remove(str(ENGINE / "vendor" / "nakon")))
         self.addCleanup(lambda: sys.path.remove(str(ENGINE)))
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
@@ -74,7 +72,7 @@ class WebUIServerTest(unittest.TestCase):
         r = self.client.put("/api/comps/t1/boxes/web01/misconfigs", json=[
             "suid-find",
             {"name": "hosts-redirect-linux", "vars": {"HOSTS": "portal.corp"}},
-            {"name": "plain", "vars": {}},  # nothing but a name → written back bare
+            {"name": "plain", "vars": {}},
         ])
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self._read("box_vulns.json")["web01"], [
@@ -114,13 +112,10 @@ class WebUIServerTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self._read("boxes.json")[0],
                          {**fw, "cpu": 1, "memory_mb": 512, "disk_gb": 12})
-        # gateway address is firewall-only; in_path demands unmanaged AND .1
         self.assertEqual(self.client.post("/api/comps/t1/boxes", json={
             "name": "h01", "last_octet": 1, "template": "base-ubuntu24.04-fix"}).status_code, 400)
         self.assertEqual(self.client.post("/api/comps/t1/boxes", json={
-            **fw, "name": "fw02"}).status_code, 409)  # one firewall per competition
-        # Dropping the firewall role means leaving the gateway slot: .1 as a managed
-        # host is refused even in the same update; unflag + move in one save works.
+            **fw, "name": "fw02"}).status_code, 409)
         r = self.client.put("/api/comps/t1/boxes/fw01", json={"in_path": False, "unmanaged": False})
         self.assertEqual(r.status_code, 400)
         r = self.client.put("/api/comps/t1/boxes/fw01",
@@ -166,32 +161,27 @@ class WebUIServerTest(unittest.TestCase):
         outside = Path(self.tmp.name) / "outside.md"
         outside.write_text("not yours\n")
         brief = {"title": "A"}
-        # write: an absolute path must not create/overwrite anything outside
         r = self.client.put("/api/comps/t1/injects/01-a",
                             json={"meta": {**brief, "description_file": str(outside)},
                                   "body": "owned\n"})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertEqual(outside.read_text(), "not yours\n")
-        # write: `..` traversal refused
         r = self.client.put("/api/comps/t1/injects/01-a",
                             json={"meta": {**brief, "description_file": "../../escape.md"},
                                   "body": "x"})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertFalse((self.comps / "t1" / "escape.md").exists())
-        # write: a symlink planted in the inject dir cannot smuggle the write out
         (inj / "link.md").symlink_to(outside)
         r = self.client.put("/api/comps/t1/injects/01-a",
                             json={"meta": {**brief, "description_file": "link.md"}, "body": "x"})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertEqual(outside.read_text(), "not yours\n")
-        # read: the same escapes are refused
         (inj / "inject.json").write_text(json.dumps({"description_file": str(outside)}))
         self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
         (inj / "inject.json").write_text(json.dumps({"description_file": "../../outside.md"}))
         self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
         (inj / "inject.json").write_text(json.dumps({"description_file": "link.md"}))
         self.assertEqual(self.client.get("/api/comps/t1/injects/01-a").status_code, 400)
-        # a normal relative name still round-trips
         r = self.client.put("/api/comps/t1/injects/01-a",
                             json={"meta": {**brief, "description_file": "notes.md"},
                                   "body": "# notes\n"})
@@ -222,7 +212,6 @@ class WebUIServerTest(unittest.TestCase):
         (self.comps / "t1" / "estate-state.json").write_text(
             '{"identity": {"comp_name": "t1", "run_id": "run-1"}, "resources": []}')
         self.assertTrue(self.client.get("/api/comps/t1").json()["deployed"])
-
 
 if __name__ == "__main__":
     unittest.main()

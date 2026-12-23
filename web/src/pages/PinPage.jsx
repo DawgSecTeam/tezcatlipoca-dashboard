@@ -10,11 +10,8 @@ const META = {
   misconfigs: { label: 'Misconfigs', one: 'misconfig', icon: 'shield' },
 }
 
-// Vars a pin still has to supply: required by the script, not auto-filled, not set.
 const missingVars = (pin, row) => (row?.required_vars || [])
   .filter((v) => !(row.identity_vars || []).includes(v) && !(pin.vars || {})[v])
-
-// ── catalog row details (preview pane + selected-pin panel) ───────────────────────────────
 
 function CatalogInfo({ entry }) {
   const [showScript, setShowScript] = useState(false)
@@ -52,8 +49,6 @@ function CatalogInfo({ entry }) {
   )
 }
 
-// ── env var editor ────────────────────────────────────────────────────────────────────────
-
 function VarsEditor({ rows, setRows, required, identity }) {
   const update = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)))
   return (
@@ -80,8 +75,6 @@ function VarsEditor({ rows, setRows, required, identity }) {
   )
 }
 
-// ── selected pin: description, scoring, vars ──────────────────────────────────────────────
-
 const MODES = [['both', 'Plant & score'], ['score_only', 'Score only'], ['plant_only', 'Plant only']]
 
 function PinDetail({ kind, pin, boxName, onSave, onRemove }) {
@@ -94,7 +87,6 @@ function PinDetail({ kind, pin, boxName, onSave, onRemove }) {
   useEffect(() => {
     api.catalogEntry(pin.name).then((e) => {
       setEntry(e)
-      // Pre-add empty rows for vars the script needs, so the author sees what to fill.
       const have = new Set(Object.keys(pin.vars || {}))
       const add = (e.required_vars || []).filter((v) => !have.has(v) && !(e.identity_vars || []).includes(v))
       if (add.length) setRows((r) => [...r, ...add.map((key) => ({ key, value: '' }))])
@@ -166,8 +158,6 @@ function PinDetail({ kind, pin, boxName, onSave, onRemove }) {
   )
 }
 
-// ── add mode: catalog search; picking one splits the pane 50/50 with a preview ─────────────
-
 function CatalogPicker({ kind, platform, boxName, existing, onAdd, onClose }) {
   const [q, setQ] = useState('')
   const [rows, setRows] = useState(null)
@@ -187,7 +177,6 @@ function CatalogPicker({ kind, platform, boxName, existing, onAdd, onClose }) {
     return (rows || []).filter((r) => (cat === 'all' || r.category === cat) && `${r.name} ${r.description || ''}`.toLowerCase().includes(n))
   }, [rows, q, cat])
 
-  // ↑/↓ moves the highlight, Enter adds it — the picker works without the mouse.
   const onKeyDown = (e) => {
     if (!shown.length) return
     const i = picked ? shown.findIndex((r) => r.name === picked.name) : -1
@@ -260,8 +249,6 @@ function CatalogPicker({ kind, platform, boxName, existing, onAdd, onClose }) {
   )
 }
 
-// ── page ──────────────────────────────────────────────────────────────────────────────────
-
 export default function PinPage({ kind }) {
   const { comp, reload } = useComp()
   const { box: boxName } = useParams()
@@ -280,15 +267,12 @@ export default function PinPage({ kind }) {
   const pins = useMemo(() => raw.map(asPin), [raw])
   const platform = box ? platformOf(box.template) : 'linux'
 
-  // One catalog read per page, used to flag pins that are missing required vars.
   useEffect(() => {
     api.catalog({ platform, kind }).then((rows) => setCatalog(Object.fromEntries(rows.map((r) => [r.name, r])))).catch(() => {})
   }, [platform, kind])
 
   if (!box) return <EmptyState icon="box" title={`No box called ${boxName}`} />
   if (box.unmanaged) {
-    // Not just cosmetic: the server rejects pins on unmanaged boxes, so the editor
-    // would be a write-only dead end. The firewall card on BoxEdit is the destination.
     return <EmptyState icon="shield" title={`${box.name} is unmanaged`}
       action={<Link className="btn" to={`/c/${comp.id}/boxes/${box.name}`}>Back to {box.name}</Link>}>
       Nothing can be planted on or scored against it — services and misconfigs live on
@@ -308,7 +292,6 @@ export default function PinPage({ kind }) {
       if (message) toast(message)
     } catch (e) { setErr(e); toast(e.message, 'error') }
   }
-  // Untouched entries go back exactly as they were read (bare names stay bare names).
   const replaceAt = (i, pin) => raw.map((p, j) => (j === i ? pin : p))
   const remove = async (i) => {
     const ok = await ask({ title: `Remove ${pins[i].name}?`, confirm: 'Remove', danger: true,

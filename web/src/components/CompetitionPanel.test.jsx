@@ -49,7 +49,6 @@ it('does not offer engine links while the engine is not answering', () => {
     creds: {},
   })
   expect(screen.queryByRole('link', { name: /Scoreboard/ })).toBeNull()
-  // The portal may live on another host: its own link survives.
   expect(screen.getByRole('link', { name: /Team portal/ })).toBeTruthy()
 })
 

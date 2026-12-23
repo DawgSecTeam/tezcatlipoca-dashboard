@@ -1,4 +1,3 @@
-// Recorded team/box inventory for a range, not a projection of its competition definition.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, kindOf } from '../api'
@@ -8,8 +7,6 @@ import { REDEPLOY_MODES, ResetBoxModal } from './runui'
 import MachineInventory from './MachineInventory'
 
 const REQUEST_CLS = {
-  // A pending request is waiting on the operator, the same thing the Teams badge counts:
-  // the two must not colour the same state differently on one screen.
   pending: 'bg-danger-soft text-danger', approved: 'bg-accent-soft text-accent',
   done: 'bg-sunken text-muted', denied: 'bg-sunken text-faint', failed: 'bg-danger-soft text-danger',
 }
@@ -212,7 +209,6 @@ export default function RunTeams({ run, comp, inventory, disabled = false, onSub
   const [query, setQuery] = useState('')
   const toast = useToast()
   const range = inventory?.range
-  // Never derive a workspace from the currently selected operation: it may be a follow-up.
   const rangeKey = range?.key || ''
   const compId = range?.comp_id || run?.comp_id || comp?.id
   const engineRef = range?.engine_ref ?? run?.engine_ref

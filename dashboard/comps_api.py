@@ -26,18 +26,15 @@ log = logging.getLogger(__name__)
 COMPS = config.competitions_checkout()
 NAKON_DIR = config.nakon_dir()
 
-sys.path.insert(0, str(config.engine_checkout()))  # engine modules the routes call into
+sys.path.insert(0, str(config.engine_checkout()))
 sys.path.insert(0, str(NAKON_DIR))
 
-try:  # nakon's catalog reads its own .env; never overrides an exported value
+try:
     from dotenv import load_dotenv
     load_dotenv(NAKON_DIR / ".env")
 except ImportError:
     pass
 
-# F-61: create_app() extends THIS app's router.routes into the main app — default docs
-# routes included — so the schema stayed reachable anonymously even with the main app's
-# docs disabled. Disable them here too; only the API routes should be copied over.
 app = FastAPI(title="tezcatlipoca-dashboard", docs_url=None, redoc_url=None,
               openapi_url=None)
 
@@ -45,12 +42,8 @@ COMP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 BOX_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
-
-# ── helpers ─────────────────────────────────────────────────────────────────────────────
-
 def comps_root() -> Path:
     return COMPS.resolve()
-
 
 def contained(root: Path, name: str) -> Path:
     """`name` resolved under `root`, refusing absolute paths, `..` and symlink escapes.
@@ -71,7 +64,6 @@ def contained(root: Path, name: str) -> Path:
         raise HTTPException(400, f"{name!r} escapes {root.name}/")
     return target
 
-
 def comp_dir(comp_id: str) -> Path:
     if not COMP_ID_RE.match(comp_id):
         raise HTTPException(400, f"invalid competition id {comp_id!r}")
@@ -81,24 +73,18 @@ def comp_dir(comp_id: str) -> Path:
         raise HTTPException(404, f"no competition {comp_id!r}")
     return d
 
-
 def read_json(path: Path, default):
     try:
         return json.loads(path.read_text())
     except (FileNotFoundError, ValueError):
-        # ValueError covers a malformed file (JSONDecodeError subclasses it). Letting it
-        # escape turned one bad boxes.json into a 500 on every endpoint that reads it.
         return default
-
 
 def write_json(path: Path, data):
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
     tmp.replace(path)
 
-
 def read_compfile(path: Path) -> list:
-# Compfile is `key value` lines (utils.load_compfile). Keep order + unknown keys.
     items = []
     try:
         for line in path.read_text().splitlines():
@@ -111,25 +97,20 @@ def read_compfile(path: Path) -> list:
         pass
     return items
 
-
 def write_compfile(path: Path, items: list):
     lines = []
     for key, value in items:
         key = str(key).strip()
-        value = " ".join(str(value).split())  # one line per key, no embedded newlines
+        value = " ".join(str(value).split())
         if key and " " not in key:
             lines.append(f"{key} {value}".rstrip())
     path.write_text("\n".join(lines) + "\n")
 
-
 def pin_name(pin) -> str:
     return pin if isinstance(pin, str) else pin.get("name", "")
 
-
 def os_to_platform(template: str) -> str:
-    # Same rule nakon_config_ops.os_to_platform uses; duplicated so the UI imports nothing heavy.
     return "windows" if "win" in (template or "").lower() else "linux"
-
 
 def list_injects(d: Path) -> list:
     out = []
@@ -143,7 +124,6 @@ def list_injects(d: Path) -> list:
         out.append({"slug": p.name, **{k: meta.get(k) for k in (
             "title", "open_offset_min", "due_offset_min", "close_offset_min")}})
     return out
-
 
 def comp_summary(d: Path) -> dict:
     cf = dict(read_compfile(d / "Compfile"))
@@ -162,15 +142,8 @@ def comp_summary(d: Path) -> dict:
         "modified": max((p.stat().st_mtime for p in d.iterdir()), default=0),
     }
 
-
-# ── competitions ────────────────────────────────────────────────────────────────────────
-
 @app.get("/api/comps")
 def list_comps():
-    # A fresh install has no competitions checkout: the runner clones it on the FIRST run, so
-    # before that every read here would raise FileNotFoundError and the SPA would show a bare
-    # "internal server error" with no hint (2026-11-06 audit). Name the missing path instead —
-    # 503 with an actionable detail, and let /api/health report the same dependency.
     if not COMPS.is_dir():
         raise HTTPException(
             503,
@@ -184,13 +157,11 @@ def list_comps():
             out.append(comp_summary(d))
     return out
 
-
 class NewComp(BaseModel):
     id: str
     name: str
     scenario: str = ""
     difficulty: int = 5
-
 
 @app.post("/api/comps")
 def create_comp(body: NewComp):
@@ -209,7 +180,6 @@ def create_comp(body: NewComp):
     (d / "packet.md").write_text(f"# {body.name} — Competitor Packet\n")
     return comp_summary(d)
 
-
 @app.get("/api/comps/{comp_id}")
 def get_comp(comp_id: str):
     d = comp_dir(comp_id)
@@ -223,33 +193,24 @@ def get_comp(comp_id: str):
         "deployed": estate.has_state(d),
     }
 
-
 class CompfileBody(BaseModel):
     items: list
-
 
 @app.put("/api/comps/{comp_id}/compfile")
 def put_compfile(comp_id: str, body: CompfileBody):
     d = comp_dir(comp_id)
-    # The Compfile's `name` is what every list, breadcrumb and run record shows; without it the
-    # competition silently falls back to the directory id. Refuse rather than write a nameless
-    # definition (2026-11-06 audit: an empty name saved with no error and no toast).
     if not any(k == "name" and str(v).strip() for k, v in body.items):
         raise HTTPException(400, "the Compfile needs a non-empty 'name'")
     write_compfile(d / "Compfile", body.items)
     return read_compfile(d / "Compfile")
 
-
-# ── boxes ───────────────────────────────────────────────────────────────────────────────
-
 BOX_FIELDS = ("name", "last_octet", "cpu", "memory_mb", "disk_gb", "disk_iface", "template",
               "unmanaged", "in_path")
-
 
 def clean_box(raw: dict) -> dict:
     box = {k: raw[k] for k in BOX_FIELDS if k in raw and raw[k] not in ("", None)}
     if "disk_gb" in raw and raw["disk_gb"] is None:
-        box["disk_gb"] = None  # null = template disk size; keep it explicit
+        box["disk_gb"] = None
     if not BOX_RE.match(str(box.get("name", ""))):
         raise HTTPException(400, "box name must be lowercase letters, digits and '-'")
     try:
@@ -263,8 +224,6 @@ def clean_box(raw: dict) -> dict:
     if not box.get("template"):
         raise HTTPException(400, "template (operating system) is required")
     if box.get("in_path"):
-        # The in-path firewall is the team's gateway: unmanaged by definition, and its
-        # LAN address IS the gateway address the hosts point at.
         if not box.get("unmanaged"):
             raise HTTPException(400, "an in_path firewall is unmanaged by definition — "
                                      "it can take no services, misconfigs or nakon work")
@@ -278,7 +237,6 @@ def clean_box(raw: dict) -> dict:
     box.setdefault("memory_mb", 2048)
     return box
 
-
 def check_unique(boxes: list, box: dict, skip: Optional[str]):
     for b in boxes:
         if b["name"] == skip:
@@ -290,7 +248,6 @@ def check_unique(boxes: list, box: dict, skip: Optional[str]):
     if box.get("in_path") and any(b.get("in_path") for b in boxes if b["name"] != skip):
         raise HTTPException(409, "this lineup already has an in-path firewall — one per "
                                  "competition (every team routes through a single gateway)")
-
 
 @app.post("/api/comps/{comp_id}/boxes")
 def add_box(comp_id: str, raw: dict = Body(...)):
@@ -306,7 +263,6 @@ def add_box(comp_id: str, raw: dict = Body(...)):
         write_json(d / f, m)
     return box
 
-
 @app.put("/api/comps/{comp_id}/boxes/{name}")
 def update_box(comp_id: str, name: str, raw: dict = Body(...)):
     d = comp_dir(comp_id)
@@ -320,17 +276,16 @@ def update_box(comp_id: str, name: str, raw: dict = Body(...)):
     if "unmanaged" in raw and not raw["unmanaged"]:
         box.pop("unmanaged", None)
     if "in_path" in raw and not raw["in_path"]:
-        box.pop("in_path", None)  # dropping in_path must also drop unmanaged if raw asked
+        box.pop("in_path", None)
     check_unique(boxes, box, name)
     boxes[idx] = box
     write_json(d / "boxes.json", boxes)
-    if box["name"] != name:  # carry this box's pins across a rename
+    if box["name"] != name:
         for f in ("box_services.json", "box_vulns.json"):
             m = read_json(d / f, {})
             m = {(box["name"] if k == name else k): v for k, v in m.items()}
             write_json(d / f, m)
     return box
-
 
 @app.delete("/api/comps/{comp_id}/boxes/{name}")
 def delete_box(comp_id: str, name: str):
@@ -345,9 +300,7 @@ def delete_box(comp_id: str, name: str):
         write_json(d / f, m)
     return {"ok": True}
 
-
 def normalize_pin(pin):
-# Write back in the file's own idiom: a bare name when there is nothing but a name.
     if isinstance(pin, str):
         return pin
     if not isinstance(pin, dict) or not pin.get("name"):
@@ -361,7 +314,6 @@ def normalize_pin(pin):
             out.pop("vars")
     return out["name"] if list(out) == ["name"] else out
 
-
 @app.put("/api/comps/{comp_id}/boxes/{name}/{kind}")
 def put_pins(comp_id: str, name: str, kind: str, pins: list = Body(...)):
     files = {"services": "box_services.json", "misconfigs": "box_vulns.json"}
@@ -372,9 +324,6 @@ def put_pins(comp_id: str, name: str, kind: str, pins: list = Body(...)):
     if box is None:
         raise HTTPException(404, f"no box {name!r}")
     if box.get("unmanaged"):
-        # Reject here, not just at packet-compile: nothing can ever be planted on or
-        # scored against an unmanaged box, so accepting the pins would only move the
-        # failure to deploy time.
         raise HTTPException(400, f"{name!r} is unmanaged — no services or misconfigs can "
                                  "be planted on or scored against it")
     m = read_json(d / files[kind], {})
@@ -382,14 +331,10 @@ def put_pins(comp_id: str, name: str, kind: str, pins: list = Body(...)):
     write_json(d / files[kind], m)
     return m[name]
 
-
-# ── injects + packet (markdown) ─────────────────────────────────────────────────────────
-
 def inject_path(d: Path, slug: str) -> Path:
     if not SLUG_RE.match(slug):
         raise HTTPException(400, f"invalid inject slug {slug!r}")
     return contained(d / "injects", slug)
-
 
 @app.get("/api/comps/{comp_id}/injects/{slug}")
 def get_inject(comp_id: str, slug: str):
@@ -405,11 +350,9 @@ def get_inject(comp_id: str, slug: str):
         body = meta.get("description", "")
     return {"slug": slug, "meta": meta, "body": body}
 
-
 class InjectBody(BaseModel):
     meta: dict
     body: str
-
 
 @app.put("/api/comps/{comp_id}/injects/{slug}")
 def put_inject(comp_id: str, slug: str, data: InjectBody):
@@ -430,7 +373,6 @@ def put_inject(comp_id: str, slug: str, data: InjectBody):
     write_json(p / "inject.json", meta)
     return get_inject(comp_id, slug)
 
-
 @app.delete("/api/comps/{comp_id}/injects/{slug}")
 def delete_inject(comp_id: str, slug: str):
     p = inject_path(comp_dir(comp_id), slug)
@@ -439,40 +381,30 @@ def delete_inject(comp_id: str, slug: str):
     shutil.rmtree(p)
     return {"ok": True}
 
-
 @app.get("/api/comps/{comp_id}/packet")
 def get_packet(comp_id: str):
     p = comp_dir(comp_id) / "packet.md"
     return {"body": p.read_text() if p.exists() else ""}
 
-
 class TextBody(BaseModel):
     body: str
-
 
 @app.put("/api/comps/{comp_id}/packet")
 def put_packet(comp_id: str, data: TextBody):
     (comp_dir(comp_id) / "packet.md").write_text(data.body)
     return {"ok": True}
 
-
-# ── catalog (nakon / vulndb) ────────────────────────────────────────────────────────────
-
 _catalog_cache: dict = {"rows": None, "at": 0.0, "error": None}
 _catalog_lock = threading.Lock()
 CATALOG_TTL = 300
 
-
 def _open_source():
-# TEZ_WEBUI_CATALOG_FILE (a JSON array of rows) is an offline stand-in for development;
-#     otherwise nakon's own `auto` source: vulndb-ui over HTTP if VULNDB_UI_URL, else MySQL.
     fixture = os.getenv("TEZ_WEBUI_CATALOG_FILE")
     if fixture:
         from nakon.catalog.source import DictCatalog
         return DictCatalog(json.loads(Path(fixture).read_text()))
     from nakon.catalog.query import open_source
     return open_source("auto")
-
 
 def catalog_rows(refresh=False) -> list:
     with _catalog_lock:
@@ -486,21 +418,15 @@ def catalog_rows(refresh=False) -> list:
                 rows = list_configurations(source)
             finally:
                 getattr(source, "close", lambda: None)()
-        except Exception as e:  # unreachable vulndb is an expected state, not a crash
+        except Exception as e:
             raise HTTPException(503, f"catalog unavailable: {e}. Set VULNDB_UI_URL (or the "
                                      "MySQL creds) in vendor/nakon/.env.")
         _catalog_cache.update(rows=rows, at=time.time())
         return rows
 
-
 @app.get("/api/catalog")
 def get_catalog(platform: Optional[str] = None, kind: Optional[str] = None,
                 search: str = "", refresh: bool = False):
-# kind=services → category 'service'; kind=misconfigs → everything else.
-    # F-53: catalog_rows() runs FIRST (it 503s with an actionable message when the catalog
-    # source is unreachable) and the engine-constants import is guarded — it used to be the
-    # first statement, so a missing engine checkout escaped as an unhandled 500 here while
-    # the entry route below answered 503 for the same condition.
     rows = catalog_rows(refresh)
     try:
         from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
@@ -529,14 +455,11 @@ def get_catalog(platform: Optional[str] = None, kind: Optional[str] = None,
         })
     return out
 
-
 @app.get("/api/catalog/{name}")
 def get_catalog_entry(name: str):
     row = next((r for r in catalog_rows() if r["name"] == name), None)
     if row is None:
         raise HTTPException(404, f"{name!r} is not in the catalog")
-    # F-53: same guard as get_catalog — both routes answer 503 (not 500) when the engine
-    # modules are unavailable, even if the catalog source itself still answers.
     try:
         from common.constants import KNOWN_BROKEN_CONFIGS, REQUIRED_VARS
     except ImportError as e:
@@ -549,13 +472,8 @@ def get_catalog_entry(name: str):
                               if src != "literal"],
             "broken": KNOWN_BROKEN_CONFIGS.get(name)}
 
-
-# ── templates (operating systems) + nodes ───────────────────────────────────────────────
-
 @app.get("/api/templates")
 def get_templates():
-# Live Proxmox templates when the API is reachable, plus every template any comp already
-#     uses (so the picker works offline). Deploy preflight is the real resolver either way.
     used = set()
     for f in COMPS.glob("*/boxes.json"):
         try:
@@ -567,21 +485,15 @@ def get_templates():
         try:
             from config.config_prompts import list_proxmox_templates
             live = list_proxmox_templates()
-        except Exception as e:  # noqa: BLE001
-            # Never silently: "0 of 17 live" is indistinguishable from an unreachable
-            # Proxmox, and this read failed on every call for a day (2026-10-15).
+        except Exception as e:
             log.warning("cannot read live templates from Proxmox: %s", e)
             live = []
     names = sorted(set(live) | used)
     return [{"name": n, "platform": os_to_platform(n), "live": n in live} for n in names]
 
-
 @app.get("/api/nodes")
 def get_nodes(refresh: bool = False):
-    # Health is the last probe's recorded result; `?refresh=1` also probes now (the service
-    # itself probes periodically, so a GET is not normally a network call).
     return {**nodes.view(nodes.load()), "health": nodes.health(refresh=refresh)}
-
 
 @app.put("/api/nodes")
 def put_nodes(body: dict = Body(...)):

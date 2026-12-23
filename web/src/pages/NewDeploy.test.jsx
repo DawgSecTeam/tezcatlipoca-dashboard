@@ -66,15 +66,12 @@ describe('NewDeploy page', () => {
     renderPage()
     await screen.findByText(/2 boxes per team:/)
 
-    // Enable student web portal + network access VPN via the two Enable buttons in section 2
     const enableBtns = screen.getAllByRole('button', { name: 'Enable' })
-    await userEvent.click(enableBtns[0]) // Web portal
-    await userEvent.click(enableBtns[1]) // Network VPN (index shifts after portal expands? wait - let's click portal gate too)
-    // Open portal gate checkbox appears once web portal is enabled
+    await userEvent.click(enableBtns[0])
+    await userEvent.click(enableBtns[1])
     const openGate = await screen.findByRole('checkbox', { name: /Open console gate immediately/ })
     await userEvent.click(openGate)
 
-    // Ensure VPN is enabled by clicking the Enable button inside the VPN card
     const vpnHeading = screen.getByText('Network access / VPN (Headscale)').closest('div').parentElement
     const vpnEnable = Array.from(vpnHeading.querySelectorAll('button')).find((b) => b.textContent === 'Enable')
     await userEvent.click(vpnEnable)

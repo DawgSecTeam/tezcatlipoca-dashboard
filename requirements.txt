@@ -5,7 +5,6 @@ httpx
 websockets>=15
 mcp
 python-dotenv
-# engine driver deps — the drivers run under the service's interpreter
 urllib3
 requests
 pyyaml
@@ -13,12 +12,7 @@ toml
 pillow
 cryptography
 websocket-client
-# tlaloc's Sliver protobuf client (c2-prep imports it even when the comp pins mythic)
 protobuf>=4.25,<5
 grpcio>=1.60
-# bad-auto (the red agent the harness spawns as `-m badauto`) imports paramiko
-# nakon's catalog/build path (the deploy shells out to `python3 -m nakon build`)
 mysql-connector-python
 paramiko
-# nakon's catalog/build path (the deploy shells out to `python3 -m nakon build`)
-mysql-connector-python

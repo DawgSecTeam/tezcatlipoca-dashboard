@@ -25,26 +25,19 @@ from pathlib import Path
 
 STATE_NAME = "estate-state.json"
 
-# estate/state.py's _SECTIONS: the sections flatten() folds into the flat view, in order.
 _SECTIONS = ("identity", "secrets", "roster", "templates", "run")
 
-# Kinds a teardown deliberately leaves behind: `--teams-only` / `--keep-templates` keep this
-# competition's golden + engine templates for its next run, so a range whose only remaining
-# rows are these is torn down, not live.
 KEPT_KINDS = ("engine_template", "golden")
-
 
 def state_path(comp_dir):
     """Path of the competition's estate document."""
     return Path(comp_dir) / STATE_NAME
-
 
 def _read_json(path):
     try:
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-
 
 def flatten(document):
     """The flat state view `estate.state.EstateState.flatten` builds from a document.
@@ -61,7 +54,6 @@ def flatten(document):
             flat.update(value)
     return flat
 
-
 def document(comp_dir):
     """The raw estate document, or {} when the workspace has none.
 
@@ -70,7 +62,6 @@ def document(comp_dir):
     data = _read_json(state_path(comp_dir))
     return data if isinstance(data, dict) else {}
 
-
 def read_flat(comp_dir):
     """The competition's flat state view, or None when it has no document."""
     path = state_path(comp_dir)
@@ -78,16 +69,13 @@ def read_flat(comp_dir):
         return None
     return flatten(_read_json(path))
 
-
 def load_flat(comp_dir):
     """`read_flat`, with {} instead of None when the workspace has no state yet."""
     return read_flat(comp_dir) or {}
 
-
 def has_state(comp_dir):
     """Whether the comp dir carries the estate document."""
     return state_path(comp_dir).exists()
-
 
 def resources(comp_dir):
     """The document's recorded resources (VMs and bridges); [] when it has none.
@@ -102,11 +90,9 @@ def resources(comp_dir):
         return []
     return [row for row in entries if isinstance(row, dict)]
 
-
 def vms(comp_dir):
     """The recorded VM resources (anything the document gave a vmid)."""
     return [row for row in resources(comp_dir) if row.get("vmid") is not None]
-
 
 def kept_vms(comp_dir):
     """The recorded VMs a teardown deliberately keeps: this competition's engine template
@@ -116,7 +102,6 @@ def kept_vms(comp_dir):
     with ownership tags, and a later FULL teardown is the only path that destroys them."""
     return [row for row in vms(comp_dir) if row.get("kind") in KEPT_KINDS]
 
-
 def has_inventory(comp_dir):
     """Whether the document carries a resource inventory of its own.
 
@@ -124,7 +109,6 @@ def has_inventory(comp_dir):
     that has emptied the list, records no VM inventory.
     """
     return bool(resources(comp_dir))
-
 
 def teardown(comp_dir):
     """The document's teardown section, {} when absent."""

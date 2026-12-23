@@ -10,8 +10,6 @@ import { filterCounts, filterRanges, heroStatus, rangeIssues, rangeTitle, reconc
 const DOT = { danger: 'bg-danger', active: 'animate-pulse bg-accent', ok: 'bg-accent', muted: 'bg-faint/50' }
 const HERO_TEXT = { danger: 'text-danger', active: 'text-fg', ok: 'text-fg', muted: 'text-muted' }
 
-// The live-operation progress bar: filled to the known stage, or an open-ended sweep
-// while the record cannot say where in its stages the run is.
 function Progress({ run }) {
   const { total, idx, label } = stageProgress(run)
   const held = run.state === 'paused' || run.state === 'pausing'
@@ -37,8 +35,6 @@ function Progress({ run }) {
   )
 }
 
-// Where an issue's chip points: its operation when it names one, the requests table
-// for pending resets, the infrastructure records for degradations.
 const issueTo = (range, issue) => issue.run_id
   ? `/ranges/${range.id}/activity?operation=${issue.run_id}`
   : issue.kind === 'requests' ? `/ranges/${range.id}/teams` : `/ranges/${range.id}/infrastructure`
@@ -46,10 +42,7 @@ const issueTo = (range, issue) => issue.run_id
 function RangeCard({ range }) {
   const hero = heroStatus(range)
   const run = hero.run
-  // The hero already names the problem or operation it came from; list the rest cleanly.
   const issues = rangeIssues(range).filter((issue) => issue.message !== hero.issue?.message)
-  // Always surface live scoring status when it isn't already the hero (e.g. a failed verify
-  // shouldn't hide that scoring is still running at round 5438).
   const scoring = hero.kind !== 'scoring' ? scoringChip(range) : null
   const others = (range.active_runs || []).slice(1)
   const base = `/ranges/${range.id}`
@@ -83,7 +76,6 @@ function RangeCard({ range }) {
         </p>
       </header>
 
-      {/* The hero: live operation progress, structured error with context, or clean status. */}
       <div className="min-w-0 space-y-2">
         {hero.kind === 'operation'
           ? <Link to={hero.to} className="block rounded-xl border border-line bg-sunken/60 p-3 transition hover:border-accent/40">
@@ -221,7 +213,7 @@ export default function Live() {
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
-  const [queue, setQueue] = useState(null) // GET /api/runs: the authority for run states
+  const [queue, setQueue] = useState(null)
   const search = useRef(null)
   useSlashFocus(search)
   useTick(10000)
@@ -239,7 +231,7 @@ export default function Live() {
       try {
         const rows = await api.runs()
         if (active) setQueue(rows || [])
-      } catch { /* queue unavailable: the board's own rows stand until the next poll */ }
+      } catch {}
     }
     refresh()
     const timer = setInterval(refresh, 10000)

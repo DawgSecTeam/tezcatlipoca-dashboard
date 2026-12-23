@@ -44,10 +44,6 @@ it('does not touch the document for an empty value', async () => {
   expect(document.execCommand).not.toHaveBeenCalled()
 })
 
-// ── timeAgo / agoMs: uninitialized timestamps ──────────────────────────────────────────
-// The engine is Go: a zero-value time arrives over the wire as '0001-01-01T00:00:00Z',
-// and an operator watched 'last round 1065493565 min ago' hunt a round that never
-// happened (2026-11-06 audit). Anything pre-2000 is an unset field, not history.
 import { agoMs, timeAgo } from './kit'
 
 it('clamps an uninitialized (Go zero-value) timestamp to never', () => {

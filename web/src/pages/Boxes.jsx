@@ -59,7 +59,6 @@ function NewBoxModal({ open, onClose, comp, onCreated }) {
         </div>
       </form>
       <OsPicker open={picking} value={form.template} onClose={() => setPicking(false)} onPick={(t) => {
-        // Windows templates need more than the linux defaults (every shipped comp uses 2/4096/60).
         const win = platformOf(t) === 'windows'
         setForm({ ...form, template: t, ...(win ? { cpu: 2, memory_mb: 4096, disk_gb: 60 } : {}) })
         setPicking(false)
@@ -75,9 +74,6 @@ function NewFirewallModal({ open, onClose, comp, onCreated }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
   const taken = comp.boxes.some((b) => b.name === form.name)
   const exists = comp.boxes.some((b) => b.in_path)
-  // Default the template to whatever firewall-shaped template the node knows (pfSense
-  // first, VyOS as the second kind); the OsPicker stays available for a
-  // differently-named appliance template.
   useEffect(() => {
     if (open && !form.template) {
       api.templates().then((ts) => {
@@ -85,7 +81,7 @@ function NewFirewallModal({ open, onClose, comp, onCreated }) {
         if (fw) setForm((f) => ({ ...f, template: fw.name }))
       }).catch(() => {})
     }
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open])
   const submit = async (e) => {
     e.preventDefault()
     try {

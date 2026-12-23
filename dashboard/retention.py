@@ -44,10 +44,8 @@ from dashboard.store import Store
 
 RETIRED_DIR = "retired-runs"
 
-
 class RetentionRefused(RunRefused):
     """The run may not be archived: not retired, already archived, missing, or still active."""
-
 
 def _store_db_path(store, data):
     """The sqlite file behind `store`, read from the connection itself (PRAGMA database_list).
@@ -66,7 +64,6 @@ def _store_db_path(store, data):
         pass
     return str(Path(data) / "dashboard.sqlite3")
 
-
 def archive_run(store, run_id, data_dir=None, day=None):
     """Move `run_id`'s run dir to `<data>/retired-runs/<date>/<name>`, after the retire check.
 
@@ -82,8 +79,6 @@ def archive_run(store, run_id, data_dir=None, day=None):
     if rng is None:
         raise RetentionRefused(f"run {run_id} does not belong to a known range")
     if rng["state"] != "retired":
-        # Same gate as POST /api/ranges/retire: retirement is a recorded fact, never assumed
-        # from a missing workspace or a failed deploy.
         raise RetentionRefused(
             f"the range at {rng['key']} is {rng['state']}, not retired — retire it first "
             f"(POST /api/ranges/retire, or a successful full destroy)")
@@ -102,19 +97,12 @@ def archive_run(store, run_id, data_dir=None, day=None):
     dest = retired_root / (day or date.today().isoformat()) / src.name
     if dest.exists():
         raise RetentionRefused(f"refusing to overwrite the existing archive {dest}")
-    # Evidence is archived by the MOVE itself: `artifacts_root` (comp/.automated-tests) is
-    # inside the run dir and travels with it. Nothing is copied out or deleted.
     evidence = artifacts_root(run)
     files = sum(1 for path in evidence.rglob("*") if path.is_file()) if evidence.is_dir() else 0
     archived_evidence = (dest / evidence.relative_to(src) if src in evidence.parents
                          else evidence)
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dest))
-    # The move invalidates every stored path that pointed into the run dir. Without this
-    # rewrite get_run keeps answering the OLD run_dir/log_path/params, so /api/runs/{id}/log,
-    # artifacts and diagnosis all resolve to a directory that no longer exists — the bulk
-    # relocate path has always rewritten (below); the per-run archive never did (finding 223).
-    # The single-entry map keys on the run dir NAME, which is the run id and unique.
     _rewrite_paths(_store_db_path(store, data), {src.name: str(dest)}, [])
     return {
         "run_id": run_id,
@@ -125,16 +113,13 @@ def archive_run(store, run_id, data_dir=None, day=None):
         "evidence_files": files,
     }
 
-
 MANIFEST = "MANIFEST.json"
 KEPT_STATES = ("live", "building")
-
 
 def _live_workspaces(store):
     """Workspace -> state for every range a move must not touch."""
     return {rng["key"]: rng["state"] for rng in ranges.build_ranges(store)
             if rng["state"] in KEPT_STATES}
-
 
 def _created(store, name, entry):
     row = next((r for r in store.list_runs() if Path(r["run_dir"]).name == name), None)
@@ -142,7 +127,6 @@ def _created(store, name, entry):
         os.path.getmtime(entry / "run.log") if (entry / "run.log").exists()
         else os.path.getmtime(entry))
     return time.strftime("%Y-%m-%d", time.localtime(stamp))
-
 
 def plan_relocate(store, data_dir=None, archive_dir=None):
     """What `relocate` would move and what it would leave, without touching anything.
@@ -168,7 +152,6 @@ def plan_relocate(store, data_dir=None, archive_dir=None):
         moves.append((entry, archive / day / entry.name, day))
     return {"moves": moves, "kept": kept, "in_flight": in_flight, "archive": archive,
             "data": data}
-
 
 def _rewrite_paths(db_path, moved, in_flight):
     """Repoint every stored path at the archive. Idempotent; only rewrites what exists."""
@@ -223,7 +206,6 @@ def _rewrite_paths(db_path, moved, in_flight):
     con.close()
     return counts
 
-
 def relocate(store, data_dir=None, archive_dir=None, apply=False):
     """Move every non-live run dir into `archive_dir/<date>/`, then rewrite stored paths."""
     plan = plan_relocate(store, data_dir, archive_dir)
@@ -251,7 +233,6 @@ def relocate(store, data_dir=None, archive_dir=None, apply=False):
          "moved": summary["moved"], "kept": summary["kept"]}, indent=1))
     return summary
 
-
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="python3 -m dashboard.retention",
@@ -269,7 +250,6 @@ def main(argv=None):
     with config.env_scope():
         return _run_cli(args, parser)
 
-
 def _run_cli(args, parser):
     data = Path(args.data_dir) if args.data_dir else config.data_dir()
     store = Store(data / "dashboard.sqlite3")
@@ -286,7 +266,6 @@ def _run_cli(args, parser):
         return 2
     print(json.dumps(result, indent=2))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

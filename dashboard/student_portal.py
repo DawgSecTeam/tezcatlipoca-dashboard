@@ -29,7 +29,6 @@ ORIGIN_COOKIE = "tez_portal"
 PUBLIC_COOKIE = "tez_student"
 TOKENS_CSS = Path(__file__).resolve().parents[1] / "web" / "src" / "ui-kit" / "tokens.css"
 
-
 @lru_cache(maxsize=1)
 def _chooser_tokens() -> str:
     if not TOKENS_CSS.exists():
@@ -38,10 +37,8 @@ def _chooser_tokens() -> str:
     blocks = re.findall(r":root(?:\[data-theme=dark\])?\s*\{[^}]*\}", text)
     return "\n".join(blocks)
 
-
 class PublicationBody(BaseModel):
     published: bool
-
 
 class PortalTunnel:
     def __init__(self):
@@ -81,7 +78,6 @@ class PortalTunnel:
             self.connection.close()
         self.listener = self.connection = None
 
-
 def origin_for(state, run_id):
     origin = state.get("portal_origin") or {}
     key = state.get("portal_student_secret")
@@ -90,14 +86,12 @@ def origin_for(state, run_id):
         return origin, key
     return None
 
-
 def allow_path(method, path):
     if method == "POST":
         return path in POSTS
     return path in GETS or bool(re.fullmatch(
         r"assets/[a-zA-Z0-9_.-]+|console/(?!ws/)[^/]+/[^/]+", path)) and all(
             part not in (".", "..") for part in path.split("/"))
-
 
 def register(private, store):
     public = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -116,10 +110,6 @@ def register(private, store):
         return result
 
     def published_view(row, available):
-        # F-67: `published` used to come from the row alone, so a range whose portal went
-        # down (row still present, origin gone) kept reporting published=true with a URL
-        # no student could reach. Publication is contingent on availability now, and the
-        # URL is only reported while the portal is actually publishable.
         published = bool(row) and bool(available)
         host = config.student_portal_host()
         url = ""
@@ -159,9 +149,6 @@ def register(private, store):
                 return get_publication(range_id)
 
             view = get_publication(range_id)
-            # F-67: the early return requires availability too — a publication row can
-            # outlive its portal (the range went down after publishing), and re-asserting
-            # published must 409 below instead of re-reporting a dead portal as live.
             if view["published"] and view["available"]:
                 return view
             if not view["available"]:
@@ -214,10 +201,6 @@ def register(private, store):
         return headers
 
     def same_origin(request):
-        # F-205: a MISSING Origin used to count as same-origin, so a state-changing POST
-        # with no Origin header (and no CSRF token) was accepted. Browsers always send
-        # Origin on cross-site POSTs and WebSocket handshakes; absence now means refuse.
-        # (GETs never reach this check — only the POST proxy and the WS console call it.)
         origin = request.headers.get("origin")
         if not origin:
             return False

@@ -7,9 +7,7 @@ import os
 import time
 from pathlib import Path
 
-
 from dashboard import diagnose, ranges
-
 
 class FakeStore:
     """The two store reads a diagnosis makes, scoped exactly like the real ones."""
@@ -26,7 +24,6 @@ class FakeStore:
     def list_requests(self):
         return self._requests
 
-
 class RangeStore:
     def __init__(self, runs):
         self.runs = sorted(runs, key=lambda r: r["created_at"], reverse=True)
@@ -36,7 +33,6 @@ class RangeStore:
 
     def list_range_retires(self):
         return {}
-
 
 def _run(tmp_path, rid="run-1", action="deploy", state="failed", rc=1, error=None, log="",
          stage="phase 5/8 firewall_bootstrap", created=None, started=None):
@@ -52,11 +48,9 @@ def _run(tmp_path, rid="run-1", action="deploy", state="failed", rc=1, error=Non
             "ended_at": now - 30, "log_path": str(log_path), "run_dir": str(run_dir),
             "params": {}, "engine_ref": "main", "engine_head": "abc123def4567890"}
 
-
 def _stage(seq, label, index=None, total=None, run_id=None, ts=None):
     return {"seq": seq, "kind": "stage", "stage": label, "index": index, "total": total,
             "ts": time.time() - 60 if ts is None else ts, "run_id": run_id}
-
 
 def _record(rid, action, ws, state="succeeded", rc=0, created=1.0, log=None, error=None):
     return {"id": rid, "comp_id": "c", "action": action, "state": state, "returncode": rc,
@@ -65,7 +59,6 @@ def _record(rid, action, ws, state="succeeded", rc=0, created=1.0, log=None, err
                        if action in ("destroy", "verify", "redeploy") else {}),
             "run_dir": str(ws.parent), "stage": "", "log_path": log, "pid": None,
             "error": error, "engine_ref": "main", "engine_head": None}
-
 
 def _workspace(tmp_path, rid="run-1", vms=False, doc_extra=None):
     ws = tmp_path / "runs" / rid / "comp"
@@ -78,9 +71,6 @@ def _workspace(tmp_path, rid="run-1", vms=False, doc_extra=None):
     doc.update(doc_extra or {})
     (ws / "estate-state.json").write_text(json.dumps(doc))
     return ws
-
-
-# ── the cause line ──────────────────────────────────────────────────────────────────────
 
 def test_failed_deploy_names_the_phase_and_the_missing_dependency(tmp_path):
     out = diagnose.diagnose_run(FakeStore([_stage(1, "phase 5/8 firewall_bootstrap", 5, 8)]),
@@ -97,12 +87,10 @@ def test_failed_deploy_names_the_phase_and_the_missing_dependency(tmp_path):
     assert (out["stage"]["label"], out["stage"]["index"], out["stage"]["total"]) == (
         "phase 5/8 firewall_bootstrap", 5, 8)
 
-
 def test_the_runner_summary_is_a_fallback_never_the_cause(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(tmp_path, log=(
         "nondescript output\n\n[dashboard] failed rc=1\n")))
     assert out["cause"]["source"] == "run-summary" and "failed rc=1" in out["cause"]["quote"]
-
 
 def test_a_quoted_line_cannot_carry_credentials(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(tmp_path, log=(
@@ -113,9 +101,7 @@ def test_a_quoted_line_cannot_carry_credentials(tmp_path):
     blob = json.dumps(out)
     for secret in ("PA55WORD", "abcdef1234567890", "hunter2hunter2"):
         assert secret not in blob
-    # the key survives so the line still reads as the thing that failed
     assert "token=<redacted>" in blob
-
 
 def test_the_quote_offset_is_the_files_own(tmp_path):
     run = _run(tmp_path, log="first\nsecond\nRuntimeError: boom\n[dashboard] failed rc=1\n")
@@ -124,15 +110,11 @@ def test_the_quote_offset_is_the_files_own(tmp_path):
     raw = Path(run["log_path"]).read_bytes()
     assert raw[out["cause"]["offset"]:].startswith(b"RuntimeError: boom")
 
-
-# ── run states ──────────────────────────────────────────────────────────────────────────
-
 def test_orphaned_run_is_explained(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(
         tmp_path, rc=None, error="orphaned: no worker after service restart"))
     assert out["findings"][0]["code"] == "orphaned_run"
     assert "reclaim" in out["findings"][0]["advice"].lower()
-
 
 def test_a_bad_engine_ref_is_named_without_an_exit_code(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(tmp_path, rc=None, error=(
@@ -140,17 +122,14 @@ def test_a_bad_engine_ref_is_named_without_an_exit_code(tmp_path):
         "fatal: couldn't find remote ref nope")))
     assert out["findings"][0]["code"] == "ref_not_found"
 
-
 def test_a_worker_crash_with_no_signature_says_so(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(tmp_path, rc=None, error="OSError: disk gone"))
     assert out["findings"][0]["code"] == "worker_crashed"
-
 
 def test_cancelled_is_information_not_alarm(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(tmp_path, state="cancelled", rc=-15))
     assert out["severity"] == "info" and out["findings"][0]["code"] == "run_cancelled"
     assert out["headline"] == "Deploy was cancelled in phase 5/8 (firewall bootstrap)"
-
 
 def test_a_held_deploy_points_at_resume(tmp_path):
     out = diagnose.diagnose_run(FakeStore([_stage(1, "phase 5/8 firewall_bootstrap", 5, 8)]),
@@ -159,7 +138,6 @@ def test_a_held_deploy_points_at_resume(tmp_path):
     assert out["findings"][0]["code"] == "run_held"
     assert "Resume" in out["findings"][0]["advice"]
     assert out["headline"] == "Deploy held in phase 5/8 (firewall bootstrap)"
-
 
 def test_a_silent_running_run_is_a_warning_not_a_failure(tmp_path):
     now = time.time()
@@ -170,7 +148,6 @@ def test_a_silent_running_run_is_a_warning_not_a_failure(tmp_path):
     assert out["findings"][0]["code"] == "run_stalled"
     assert out["severity"] == "warning"
 
-
 def test_a_fresh_running_run_has_nothing_to_report(tmp_path):
     out = diagnose.diagnose_run(FakeStore([_stage(1, "phase 6/8 repair_sweep", 6, 8)]),
                                 _run(tmp_path, state="running", rc=None,
@@ -178,13 +155,11 @@ def test_a_fresh_running_run_has_nothing_to_report(tmp_path):
     assert out["findings"] == [] and out["severity"] == "ok"
     assert out["headline"] == "Deploy running in phase 6/8 (repair sweep)"
 
-
 def test_a_long_queued_run_suspects_provisioning(tmp_path):
     now = time.time()
     run = _run(tmp_path, state="queued", rc=None, stage="", created=now - 900, started=None)
     out = diagnose.diagnose_run(FakeStore(), run, now=now)
     assert out["findings"][0]["code"] == "run_queued_long"
-
 
 def test_success_reports_the_reached_phase(tmp_path):
     out = diagnose.diagnose_run(FakeStore([_stage(1, "phase 8/8 seed", 8, 8)]),
@@ -192,14 +167,10 @@ def test_success_reports_the_reached_phase(tmp_path):
     assert out["severity"] == "ok" and out["findings"] == []
     assert out["headline"] == "Deploy succeeded in phase 8/8 (seed)"
 
-
-# ── ranges ──────────────────────────────────────────────────────────────────────────────
-
 def _range_of(*runs):
     built = ranges.build_ranges(RangeStore(list(runs)))
     assert len(built) == 1, [r["state"] for r in built]
     return built[0]
-
 
 def test_range_teardown_incomplete_quotes_the_destroy(tmp_path):
     ws = _workspace(tmp_path)
@@ -218,14 +189,12 @@ def test_range_teardown_incomplete_quotes_the_destroy(tmp_path):
     assert any("connection refused" in (e.get("quote") or "") for e in finding["evidence"])
     assert out["severity"] == "error"
 
-
 def test_range_workspace_missing_is_an_error(tmp_path):
     missing = tmp_path / "gone" / "comp"
     rng = _range_of(_record("run-dep", "deploy", missing))
     assert rng["workspace_missing"] is True
     out = diagnose.diagnose_range(FakeStore(), rng)
     assert out["findings"][0]["code"] == "workspace_missing"
-
 
 def test_kept_templates_are_information_for_a_retired_range(tmp_path):
     ws = _workspace(tmp_path, doc_extra={"resources": [
@@ -237,7 +206,6 @@ def test_kept_templates_are_information_for_a_retired_range(tmp_path):
     assert [f["code"] for f in out["findings"]] == ["kept_templates"]
     assert out["severity"] == "info"
 
-
 def test_a_live_range_with_nothing_wrong_is_ok(tmp_path, monkeypatch):
     monkeypatch.setattr("dashboard.scoring_cache.snapshot", lambda rng: None)
     ws = _workspace(tmp_path, vms=True)
@@ -246,7 +214,6 @@ def test_a_live_range_with_nothing_wrong_is_ok(tmp_path, monkeypatch):
     out = diagnose.diagnose_range(FakeStore(), rng)
     assert out["findings"] == [] and out["severity"] == "ok"
     assert out["headline"] == "c range is live"
-
 
 def test_range_degradations_and_a_failed_deploy_surface_together(tmp_path):
     ws = _workspace(tmp_path, doc_extra={"run": {"degradations": [
@@ -260,7 +227,6 @@ def test_range_degradations_and_a_failed_deploy_surface_together(tmp_path):
     assert "missing_dependency" in codes and "degradation" in codes
     assert all(f["run_id"] == "run-dep" for f in out["findings"] if f["code"] == "missing_dependency")
 
-
 def test_the_estate_documents_secrets_never_reach_a_diagnosis(tmp_path):
     ws = _workspace(tmp_path, doc_extra={
         "secrets": {"scoring_password": "s3cr3t-scoring", "teams": {"team1": {
@@ -268,7 +234,6 @@ def test_the_estate_documents_secrets_never_reach_a_diagnosis(tmp_path):
     rng = _range_of(_record("run-dep", "deploy", ws))
     blob = json.dumps(diagnose.diagnose_range(FakeStore(), rng))
     assert "s3cr3t-scoring" not in blob and "team1-passphrase" not in blob
-
 
 def test_a_pending_request_is_reported_without_the_whole_list(tmp_path, monkeypatch):
     monkeypatch.setattr("dashboard.scoring_cache.snapshot", lambda rng: None)
@@ -279,7 +244,6 @@ def test_a_pending_request_is_reported_without_the_whole_list(tmp_path, monkeypa
     out = diagnose.diagnose_range(FakeStore(requests=requests), rng)
     assert [f["code"] for f in out["findings"]] == ["pending_requests"]
     assert out["facts"]["pending_requests"] == 1
-
 
 def test_the_diagnosis_routes_serve_the_same_answer(tmp_path, monkeypatch):
     """The panel's fetch and the agent's tool call must not be two implementations."""
@@ -311,7 +275,6 @@ def test_the_diagnosis_routes_serve_the_same_answer(tmp_path, monkeypatch):
     assert client.get("/api/runs/ghost/diagnosis", headers=auth).status_code == 404
     assert client.get("/api/ranges/range-ghost/diagnosis", headers=auth).status_code == 404
 
-
 def test_a_truncated_tail_keeps_the_files_own_line_numbers(tmp_path):
     """A deploy log can pass the read limit; the quoted line must still be the file's line,
     or the panel's "jump to log" lands on the wrong one."""
@@ -325,19 +288,16 @@ def test_a_truncated_tail_keeps_the_files_own_line_numbers(tmp_path):
     assert cause["line"] == 101
     assert log.read_bytes()[cause["offset"]:].startswith(b"RuntimeError: boom")
 
-
 def test_connection_refused_reaches_the_network_rule(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(
         tmp_path, log="requests.exceptions.ConnectionError: connection refused\n"
                       "[dashboard] failed rc=1\n"))
     assert out["findings"][0]["code"] == "network"
 
-
 def test_an_absent_opencode_is_called_out(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(
         tmp_path, rc=127, log="/bin/sh: opencode: command not found\n[dashboard] failed rc=127\n"))
     assert out["findings"][0]["code"] == "opencode_missing"
-
 
 def test_an_unrecognised_failure_still_says_where_it_ended(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(
@@ -345,14 +305,12 @@ def test_an_unrecognised_failure_still_says_where_it_ended(tmp_path):
     assert out["findings"][0]["code"] == "run_failed"
     assert out["cause"]["source"] == "run-summary"
 
-
 def test_a_range_that_records_nothing_live_is_explained(tmp_path):
     ws = _workspace(tmp_path)
     rng = _range_of(_record("run-dep", "deploy", ws))
     assert rng["state"] == "failed" and rng["workspace_missing"] is False
     out = diagnose.diagnose_range(FakeStore(), rng)
     assert out["findings"][0]["code"] == "range_unaccounted"
-
 
 def test_line_counting_survives_a_growing_log(tmp_path):
     """The prefix count is cached and extended; a polled live log must keep absolute lines."""
@@ -365,14 +323,12 @@ def test_line_counting_survives_a_growing_log(tmp_path):
     cause = diagnose.find_cause(text, offset, first_line)
     assert cause["line"] == 6
 
-
 def test_paramiko_auth_failure_is_an_ssh_rule_not_a_generic_failure(tmp_path):
     out = diagnose.diagnose_run(FakeStore(), _run(
         tmp_path, log="paramiko.ssh_exception.AuthenticationException: Authentication failed.\n"
                       "[dashboard] failed rc=1\n"))
     assert out["findings"][0]["code"] == "ssh_auth"
     assert "TEZ_SSH_PRIVATE_KEY_PATH" in out["findings"][0]["advice"]
-
 
 def test_a_pause_request_is_not_yet_a_hold(tmp_path):
     """`pausing` = request on disk, driver has NOT reached a boundary (2026-11-06 audit).
@@ -387,7 +343,6 @@ def test_a_pause_request_is_not_yet_a_hold(tmp_path):
     assert "waiting" in f["title"].lower()
     assert "NEXT phase boundary" in f["detail"]
 
-
 def test_a_pause_request_that_has_gone_silent_is_a_warning(tmp_path):
     now = time.time()
     run = _run(tmp_path, state="pausing", rc=None, stage="phase 1/8 cleanup",
@@ -398,7 +353,6 @@ def test_a_pause_request_that_has_gone_silent_is_a_warning(tmp_path):
     assert f["code"] == "run_pause_pending_stalled"
     assert f["severity"] == "warning"
     assert "Cancel run" in f["advice"]
-
 
 class LedgerStore(FakeStore):
     """FakeStore plus the run ledger, so a diagnosis can cross-reference /api/ranges."""
@@ -413,7 +367,6 @@ class LedgerStore(FakeStore):
     def list_range_retires(self):
         return {}
 
-
 def _holder_run(tmp_path, rid="run-holder", comp="crimson-relay", vmid=1420, bridge="vmbr121"):
     """A succeeded deploy whose estate document RECORDS the contested vmid and bridge."""
     run = _run(tmp_path, rid=rid, state="succeeded", rc=0, log="deployed\n")
@@ -425,7 +378,6 @@ def _holder_run(tmp_path, rid="run-holder", comp="crimson-relay", vmid=1420, bri
             {"kind": "bridge", "node": "pve", "name": bridge, "vmid": None, "bridge": bridge},
         ]}))
     return run
-
 
 def test_a_preflight_collision_names_the_owning_range(tmp_path):
     """The engine's refusal sends the operator to Proxmox; the range ledger names the holder.
@@ -452,7 +404,6 @@ def test_a_preflight_collision_names_the_owning_range(tmp_path):
     assert f["range_id"] == ranges.range_id(str(Path(holder["run_dir"]) / "comp"))
     assert f["severity"] == "error"
 
-
 def test_a_collision_the_ledger_cannot_attribute_keeps_the_engine_advice(tmp_path):
     """Nobody of ours records it: the preflight rule's own advice must stand alone."""
     failing = _run(tmp_path, error="preflight refused: vmid collisions: [1499] — "
@@ -463,7 +414,6 @@ def test_a_collision_the_ledger_cannot_attribute_keeps_the_engine_advice(tmp_pat
     assert "collision_held_by_range" not in codes
     rule = next(f for f in out["findings"] if f["code"] == "preflight_refused")
     assert "team_identifiers" in rule["advice"]
-
 
 def test_a_diagnosis_without_a_run_ledger_still_answers(tmp_path):
     """A bare event store (no list_runs) must not crash the collision cross-reference."""

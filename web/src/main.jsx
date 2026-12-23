@@ -20,8 +20,6 @@ import Boxes from './pages/Boxes'
 import BoxEdit from './pages/BoxEdit'
 import PinPage from './pages/PinPage'
 
-// An unmatched URL: say so, and give the operator the way back. Rendering nothing (the old
-// behaviour) showed only the token panel, which reads as "logged out" (2026-11-06 audit).
 function NotFound() {
   return (
     <div className="mx-auto max-w-xl p-10 text-center">

@@ -1,5 +1,3 @@
-// The panel reads a server-computed verdict, so the test is about what a reader sees: the
-// headline, the quoted log line, and the jump that lands on it.
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'

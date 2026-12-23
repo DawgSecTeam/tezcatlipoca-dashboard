@@ -9,7 +9,6 @@ import pytest
 from dashboard import config
 from dashboard.runner import RunManager
 
-
 class FakeStore:
     def __init__(self):
         self.events = []
@@ -23,11 +22,9 @@ class FakeStore:
         self.events.append(event)
         return event
 
-
 class FakeBus:
     def publish(self, run_id, event):
         pass
-
 
 class FakeProc:
     """poll() returns the given codes, then 0; a destroy must only ever wait()."""
@@ -44,19 +41,16 @@ class FakeProc:
         self.waited = True
         return 0
 
-
 def _manager(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
     store = FakeStore()
     return RunManager(store, FakeBus()), store
-
 
 @pytest.mark.parametrize("action,stage", [("verify", "verify"), ("destroy", "teardown"),
                                           ("redeploy", "redeploy")])
 def test_single_step_actions_emit_one_stage(tmp_path, monkeypatch, action, stage):
     ws = tmp_path / "comp"
     ws.mkdir()
-    # A single-step action must not poll the range's stale deploy phases.
     (ws / "estate-state.json").write_text(json.dumps(
         {"identity": {"run_id": "run-old"}, "run": {"last_phase": 8}}))
     mgr, store = _manager(tmp_path, monkeypatch)
@@ -67,7 +61,6 @@ def test_single_step_actions_emit_one_stage(tmp_path, monkeypatch, action, stage
     assert store.events[0]["index"] == 1 and store.events[0]["total"] == 1
     assert store.stages == [stage]
     assert not any(e["stage"].startswith("phase ") for e in store.events)
-
 
 class PhaseProc:
     """Raises the workspace's last_phase to `upto`, then exits."""
@@ -85,7 +78,6 @@ class PhaseProc:
     def wait(self):
         return 0
 
-
 def test_deploy_emits_phases_with_index_and_total(tmp_path, monkeypatch):
     ws = tmp_path / "comp"
     ws.mkdir()
@@ -97,7 +89,6 @@ def test_deploy_emits_phases_with_index_and_total(tmp_path, monkeypatch):
     assert [e["stage"] for e in store.events] == [
         "phase 1/8 cleanup", "phase 2/8 engine_template", "phase 3/8 prepare_engine"]
     assert [(e["index"], e["total"]) for e in store.events] == [(1, 8), (2, 8), (3, 8)]
-
 
 def test_scrim_uses_the_harness_phases_in_order(tmp_path, monkeypatch):
     ws = tmp_path / "comp"
@@ -126,7 +117,6 @@ def test_scrim_uses_the_harness_phases_in_order(tmp_path, monkeypatch):
     mgr._track_stages("run-1", ws, ScrimProc(), "scrim")
     assert [e["stage"] for e in store.events] == ["recon", "attack"]
     assert not any(e["stage"].startswith("phase ") for e in store.events)
-
 
 def test_scrim_phases_are_ordered_and_ignore_stale_manifests(tmp_path):
     root = tmp_path / "comp" / ".automated-tests"

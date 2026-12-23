@@ -18,12 +18,7 @@ from dashboard import estate
 
 _TIMEOUT = 5
 
-# The deploy action and the range model's live run states. The states are imported at call
-# time: ranges itself imports this module for its per-range summaries, so the dependency
-# stays one-way at module load.
-# A resume_deploy is a deploy too: it builds the same range from the phase it reached.
 _DEPLOY_ACTIONS = ("deploy", "resume_deploy")
-
 
 def deploying(rng):
     """Whether a deploy still owns this range and is building its engine.
@@ -37,13 +32,12 @@ def deploying(rng):
     from dashboard.ranges import IN_FLIGHT
 
     runs = rng.get("runs")
-    if runs is None:             # a caller with only a range view (no run records)
+    if runs is None:
         if "deploying" in rng:
             return bool(rng["deploying"])
         return rng.get("state") == "building"
     return any(run.get("action") in _DEPLOY_ACTIONS and run.get("state") in IN_FLIGHT
                for run in runs)
-
 
 def lifecycle_state(engine, state):
     """What the engine's /api/engine says → the panel's one-word state."""
@@ -52,15 +46,11 @@ def lifecycle_state(engine, state):
     if not engine:
         return "unknown"
     if not engine.get("competition_started"):
-        return "ready"          # deployed, teams seeded, clock not started
+        return "ready"
     return "running" if engine.get("running") else "paused"
 
-
 def _engine_ip(ws):
-    # estate.engine_setup.engine_ctx's own read: the document's identity.engine_mgmt_ip
-    # ("" on a DHCP engine, which has no stable address to record).
     return estate.load_flat(ws).get("engine_mgmt_ip") or None
-
 
 def _engine_base_url(ip):
     """The base URL the engine poll uses — https unless cleartext is explicitly opted in.
@@ -79,7 +69,6 @@ def _engine_base_url(ip):
         scheme = "https"
     return f"{scheme}://{ip}"
 
-
 def _verify_engine_tls():
     """Whether the engine poll verifies the TLS certificate (default: yes).
 
@@ -91,13 +80,11 @@ def _verify_engine_tls():
     """
     return os.environ.get("TEZ_ENGINE_TLS_VERIFY", "1") != "0"
 
-
 def _login(session, base_url, password):
     r = session.post(f"{base_url}/api/login",
                      json={"username": "scoring", "password": password}, timeout=_TIMEOUT)
     r.raise_for_status()
     return r
-
 
 def engine_status(ws, state):
     """GET /api/engine as the scoring account, or None when the engine cannot answer."""
@@ -106,29 +93,22 @@ def engine_status(ws, state):
         return None
     base_url = _engine_base_url(ip)
     try:
-        # /api/engine is admin-only, and the login's cookie is what carries that role;
-        # a second bare request is anonymous and always 401.
         session = requests.Session()
         verify = _verify_engine_tls()
         if not verify:
             session.verify = False
         with warnings.catch_warnings():
             if not verify:
-                # Scoped to this poll only: the price of the explicit verify opt-out.
                 warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
             _login(session, base_url, state.get("scoring_password") or "")
             r = session.get(f"{base_url}/api/engine", timeout=_TIMEOUT)
             r.raise_for_status()
             data = r.json()
-        # A 200 that is not the engine payload (a proxy page, a list, an older schema) is not
-        # an observation: treating it as one offered Start on `{"status": "ok"}` and crashed
-        # the panel on a JSON list.
         if not isinstance(data, dict) or "competition_started" not in data:
             return None
         return data
     except (requests.RequestException, ValueError):
         return None
-
 
 def credentials(state, engine_ip):
     """The operator-facing logins + admin-page links, from the workspace's own state."""
@@ -147,7 +127,6 @@ def credentials(state, engine_ip):
         links["portal"] = portal
     return {"creds": out, "links": links}
 
-
 def status_for_range(store, rng):
     """The management panel's payload for one range view (ranges.range_view shape).
 
@@ -159,13 +138,7 @@ def status_for_range(store, rng):
     state = estate.load_flat(ws)
     recorded = bool(rng.get("has_recorded_vms"))
     building = deploying(rng)
-    # An engine answer from a range that is still being built is not a readiness signal, and
-    # the poll would burn its five-second timeout on a box that is mid-boot. The panel shows
-    # `deploying` instead; the first poll after the deploy ends answers for real.
     engine = engine_status(ws, state) if recorded and not building else None
-    # Links are built from this address: a recorded address behind a dead engine produced
-    # clickable Scoreboard/Admin URLs on a card that said "engine unreachable". Null it when
-    # the poll failed; the credentials stay (recorded recovery secrets).
     ip = _engine_ip(ws) if recorded and engine is not None else None
     return {
         "range": rng["key"],

@@ -19,20 +19,17 @@ const INITIAL_FORM = {
   scoring_vmid: '',
   engine_mgmt_ip: '',
   thin_headroom: '',
-  // Student dashboards & network access ('default' | '1' | '0')
   portal: 'default',
   portal_open: false,
   portal_firewall_console: 'default',
   portal_scoreboard_url: '',
   remote_access: 'default',
-  // Lifecycle & red team
   start_after_deploy: false,
   red_c2: 'default',
   red_assume_breach: 'default',
   red_c2_engine: 'default',
   red01_vmid: '',
   red01_ip: '',
-  // Build & advanced
   engine_ref: '',
   replant_goldens: false,
   apt_cache: 'default',
@@ -283,7 +280,6 @@ export default function NewDeploy() {
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-5">
-          {/* 1. Competition & Scale */}
           <Card className="rise p-5">
             <SectionHeading title="1. Competition & scale" sub="Choose a competition definition and how many team islands to build." />
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -308,7 +304,6 @@ export default function NewDeploy() {
             )}
           </Card>
 
-          {/* 2. Student Dashboards & Network Access */}
           <Card className="rise rise-1 p-5">
             <SectionHeading
               title="2. Student dashboards & network access"
@@ -377,7 +372,6 @@ export default function NewDeploy() {
             </div>
           </Card>
 
-          {/* 3. Platform & Placement */}
           <Card className="rise rise-2 p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -507,7 +501,6 @@ export default function NewDeploy() {
             )}
           </Card>
 
-          {/* 4. Lifecycle & Red Team */}
           <Card className="rise rise-3 p-5">
             <SectionHeading title="4. Competition start & red team" sub="Control whether scoring/red starts immediately and override red team settings for this deploy." />
             <div className="space-y-4">
@@ -572,7 +565,6 @@ export default function NewDeploy() {
             </div>
           </Card>
 
-          {/* 5. Build & Engine Options */}
           <Card className="rise rise-3 p-5">
             <SectionHeading title="5. Build & advanced engine options" sub="Engine ref, template replanting, provisioning tuning, and phase recovery." />
             <div className="space-y-4">
@@ -653,7 +645,6 @@ export default function NewDeploy() {
           </Card>
         </div>
 
-        {/* Sticky summary sidebar */}
         <div className="xl:sticky xl:top-6">
           <Card className="rise rise-2 space-y-4 p-5">
             <div className="flex items-center justify-between gap-2">

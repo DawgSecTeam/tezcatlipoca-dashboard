@@ -1,5 +1,3 @@
-// Reset-request inbox. Workspace keys resolve through /api/ranges to stable range IDs;
-// a competition ID alone is never enough to pick one of its concurrent ranges.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, onTokenChanged } from '../api'
@@ -42,8 +40,6 @@ export default function Bell() {
     tick()
     return () => { stopped = true; mounted.current = false; clearTimeout(timer) }
   }, [reload])
-  // The bell polls in the background: a token saved mid-session must refill it at once,
-  // not after the next interval or page load (2026-11-06 audit).
   useEffect(() => onTokenChanged(() => { void reload() }), [reload])
   useEffect(() => {
     if (!open) return undefined
@@ -58,7 +54,7 @@ export default function Bell() {
     if (!open) {
       const now = Date.now() / 1000
       setSeen(now)
-      try { localStorage.setItem(SEEN_KEY, String(now)) } catch { /* storage blocked */ }
+      try { localStorage.setItem(SEEN_KEY, String(now)) } catch {}
       reload()
     }
     setOpen(!open)
@@ -96,8 +92,6 @@ export default function Bell() {
             {rows.slice(0, 20).map((request) => {
               const range = byWorkspace.get(request.range_key)
               const stableId = range?.comp_id === request.comp_id ? range.id : null
-              // Approving submits a redeploy; the queue refuses one while the range is
-              // deploying or being torn down, so do not offer it here either.
               const rangeBusy = !!range && (range.settled === false
                 || !!range.deploying || !!range.tearing_down)
               return (

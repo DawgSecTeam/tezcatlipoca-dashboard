@@ -62,7 +62,6 @@ CREATE TABLE IF NOT EXISTS range_retires (
 );
 """
 
-
 class RunIdCollision(Exception):
     """The run id already exists in the runs table (a UUID prefix collision, F-224).
 
@@ -70,20 +69,15 @@ class RunIdCollision(Exception):
     instead of the IntegrityError surfacing as an unhandled 500.
     """
 
-
 class Store:
     def __init__(self, path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(path), check_same_thread=False)
-        # The store holds every range token and every run's provenance: never group/world
-        # readable. Create default is umask-based (0644 under 022).
         os.chmod(path, 0o600)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(_SCHEMA)
-            # A data dir created before `engine_head` exists: CREATE TABLE IF NOT EXISTS leaves
-            # the old table untouched, and every run record must be able to state what ran.
             columns = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
             for column, kind in (("verdict", "TEXT"), ("score", "INTEGER"),
                                  ("gates", "TEXT"), ("evidence_key", "TEXT"),
@@ -91,8 +85,6 @@ class Store:
                                  ("terminated_pid", "INTEGER"), ("reclaim_state", "TEXT"),
                                  ("reclaim_run", "TEXT")):
                 if column not in columns:
-                    # Additive only: an old data dir keeps every row, and a run recorded
-                    # before this migration simply has a null verdict.
                     self._db.execute(f"ALTER TABLE runs ADD COLUMN {column} {kind}")
             if "engine_head" not in columns:
                 self._db.execute("ALTER TABLE runs ADD COLUMN engine_head TEXT")
@@ -100,8 +92,6 @@ class Store:
 
     def create_run(self, run_id, comp_id, action, engine_ref, params, run_dir, log_path):
         created = time.time()
-        # Keep an absent log path NULL: `str(None)` used to record the literal "None", and a
-        # later append (or log open) then created a file named `None` in the service's cwd.
         logged = str(log_path) if log_path is not None else None
         with self._lock:
             try:
@@ -113,12 +103,7 @@ class Store:
                 self._db.commit()
             except sqlite3.IntegrityError as exc:
                 self._db.rollback()
-                # F-224: a primary-key collision on the run id. The caller regenerates the
-                # id and retries; surfacing the raw IntegrityError was an unhandled 500.
                 raise RunIdCollision(f"run id {run_id!r} already exists") from exc
-        # The inserted record, not a re-read: a transient read failure here handed the
-        # caller None, which then died unpacking in the worker and left the queued row
-        # behind forever with no process (2026-10-15 run-31072cb0).
         return {"id": run_id, "comp_id": comp_id, "action": action, "engine_ref": engine_ref,
                 "params": params, "state": "queued", "stage": "", "run_dir": str(run_dir),
                 "log_path": logged, "pid": None, "returncode": None, "error": None,
@@ -157,11 +142,6 @@ class Store:
             return cursor.rowcount > 0
 
     def get_run(self, run_id):
-        # Reads take the same lock as writes: the connection is shared across the FastAPI
-        # threadpool, and sqlite3 connections are not thread-safe even with
-        # check_same_thread=False — concurrent drawer fetches could reset each other's
-        # statements and made get_run transiently return nothing ("no such run" on a run
-        # that plainly exists).
         with self._lock:
             row = self._db.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
         return self._view(row) if row else None
@@ -210,8 +190,6 @@ class Store:
         v = dict(row)
         v["params"] = json.loads(v["params"])
         return v
-
-    # ---- reset requests (the portal's push; the dashboard is the status authority) ----
 
     def upsert_requests(self, range_key, comp_id, rows):
         """Insert unknown requests, then answer with THIS store's status per portal id.
@@ -326,17 +304,10 @@ class Store:
             self._db.execute("DELETE FROM student_publications WHERE range_key = ?",
                              (str(Path(range_key).resolve()),))
 
-    # ---- per-range ops tokens (what a deployed portal presents at /api/ops/*) ----
-
     def mint_range_token(self, range_key, comp_id):
         token = secrets.token_urlsafe(24)
-        # The retire/revoke paths resolve the workspace; key the row the same way or a symlinked
-        # run dir leaves the old portal token behind after its range is gone.
         range_key = str(Path(range_key).resolve())
         with self._lock:
-            # One token per WORKSPACE: the primary key is the token, so INSERT OR REPLACE
-            # only replaced a row when the token collided, and a re-deploy into the same
-            # workspace accumulated rows that token_for_range then picked arbitrarily.
             self._db.execute("DELETE FROM range_tokens WHERE range_key = ?", (range_key,))
             self._db.execute(
                 "INSERT OR REPLACE INTO range_tokens (token, range_key, comp_id, created_ts) "
@@ -358,8 +329,6 @@ class Store:
                 "SELECT token FROM range_tokens WHERE range_key = ?",
                 (str(Path(range_key).resolve()),)).fetchone()
         return row["token"] if row else None
-
-    # ---- retire ledger (a range reclaimed outside the run queue) ----
 
     def revoke_range_token(self, range_key):
         """A retired/destroyed range's portal must not keep pushing reset requests.
@@ -388,7 +357,6 @@ class Store:
                 "INSERT OR REPLACE INTO range_retires (range_key, comp_id, by, created_ts) "
                 "VALUES (?,?,?,?)", (str(Path(range_key).resolve()), comp_id, by, time.time()))
             self._db.commit()
-        # Retirement closes the portal channel and its outstanding requests with it.
         self.unpublish_student_range(range_key)
         self.revoke_range_token(range_key)
         self.close_requests_for_range(range_key)

@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({ toast: vi.fn(), confirm: vi.fn() }))
 vi.mock('../api', () => ({
   api: { submitRun: vi.fn(), comp: vi.fn(), nodes: vi.fn(), runs: vi.fn(), runEvents: vi.fn(), runLog: vi.fn(), runArtifacts: vi.fn(), runArtifactFile: vi.fn() },
   streamRunEvents: vi.fn(),
-  // pages/Run (imported below for Evidence/Timeline) subscribes to the token event.
   onTokenChanged: () => () => {},
 }))
 vi.mock('./kit', async (original) => ({
@@ -167,8 +166,6 @@ describe('reusable diagnostic views', () => {
 })
 
 describe('StageStrip: the wire decides, not the record string', () => {
-  // (2026-11-06 audit) The chip sat at 1/8 · Cleanup for ~12 minutes while the driver
-  // log said phases 2-3: the stale record `stage` outranked the stage events.
   it('follows the latest stage event when the record stage lags behind', () => {
     render(<StageStrip action="deploy" state="running" stage="phase 1/8 cleanup"
       stageEvents={[
@@ -186,8 +183,6 @@ describe('StageStrip: the wire decides, not the record string', () => {
   })
 
   it('ignores non-indexed events with an unknown name rather than resetting to todo', () => {
-    // Older runner records stamped only names; an event the stage list cannot name must
-    // not drop the chip below what the record already knows.
     render(<StageStrip action="deploy" state="running" stage="phase 4/8 golden_set"
       stageEvents={[{ seq: 9, kind: 'stage', stage: 'a driver note', ts: 1800000000 }]} />)
     expect(screen.getByText(/4\/8 · Golden set/i)).toBeTruthy()

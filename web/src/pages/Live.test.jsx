@@ -22,11 +22,7 @@ it('leads each card with its status: requests, live operation progress, then sco
   expect(screen.getByText('Check services')).toBeTruthy()
   expect(screen.getByText('Scoring · round 12')).toBeTruthy()
   expect(screen.getByText('deployed 2h ago')).toBeTruthy()
-  // A range still building has started its deploy, not deployed: the meta line used to claim
-  // a finished build from the deploy run's created_at.
   expect(screen.getByText(/^deploy started/)).toBeTruthy()
-  // The card's way in: tools and credentials live on the range page, so the board
-  // offers the open button, not the external links themselves.
   expect(screen.getAllByRole('link', { name: /Open range/ }).map((link) => link.getAttribute('href'))).toContain('/ranges/range-b')
   expect(screen.queryByRole('link', { name: /Scoreboard/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Needs attention' }).textContent).toContain('1')
@@ -42,7 +38,6 @@ it('identifies each range and links no engine that is not there', async () => {
     { id: 'range-y', deploy_run_id: 'deploy-y', comp_id: 'same2', name: 'Dark range', live: true, state: 'live', has_recorded_vms: true, counts: { teams: 1, boxes: 2 }, nodes: [], active_runs: [], scoring: { state: 'unknown', round: 0, reachable: false }, latest_run: { id: 'deploy-y', action: 'deploy', state: 'succeeded' } },
   ])
   render(<MemoryRouter><Live /></MemoryRouter>)
-  // Two ranges of one competition share a Compfile name: the deploy run names the range.
   expect(await screen.findByText('deploy-x')).toBeTruthy()
   expect(screen.getByText('192.0.2.37')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Teardown incomplete' }).getAttribute('href')).toBe('/ranges/range-x/activity?operation=down-x')
@@ -51,9 +46,6 @@ it('identifies each range and links no engine that is not there', async () => {
 })
 
 it('reconciles a board run the queue already reports as finished', async () => {
-  // (2026-11-06 audit) The board poll is background: on a stale token it kept serving the
-  // last good observation and the card held 'running' after the process exited. The run
-  // queue (GET /api/runs) is the authority the card must reconcile against.
   api.comps.mockResolvedValue([])
   api.rangeBoard.mockResolvedValue([
     { id: 'range-z', deploy_run_id: 'deploy-z', comp_id: 'z', name: 'Zed', live: true, state: 'building', has_recorded_vms: true, counts: { teams: 2, boxes: 6 }, nodes: [], active_runs: [{ id: 'deploy-z', action: 'deploy', state: 'running', stage: 'phase 1/8 cleanup' }], deployed_at: Date.now() / 1000 - 60 },
@@ -65,7 +57,6 @@ it('reconciles a board run the queue already reports as finished', async () => {
 })
 
 it('keeps the board row when the queue fetch itself failed', async () => {
-  // Absence of the queue is not proof of a finished run: the card keeps its observation.
   api.comps.mockResolvedValue([])
   api.rangeBoard.mockResolvedValue([
     { id: 'range-q', deploy_run_id: 'deploy-q', comp_id: 'q', name: 'Queued loss', live: true, state: 'building', has_recorded_vms: true, counts: {}, nodes: [], active_runs: [{ id: 'deploy-q', action: 'deploy', state: 'running', stage: 'phase 2/8 engine_template' }], deployed_at: Date.now() / 1000 - 60 },

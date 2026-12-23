@@ -18,7 +18,6 @@ from dashboard.events import EventBus
 from dashboard.runner import RunManager
 from dashboard.store import Store
 
-
 def _fake_driver(*args, **kwargs):
     """The fake driver, deliberately SIGNATURE-AGNOSTIC.
 
@@ -29,7 +28,6 @@ def _fake_driver(*args, **kwargs):
     """
     return ["python3", "-c", "import time; time.sleep(1)"]
 
-
 def _manager(tmp_path):
     store = Store(tmp_path / "db.sqlite3")
     manager = RunManager(store, EventBus())
@@ -38,12 +36,10 @@ def _manager(tmp_path):
     manager.runs_dir.mkdir(parents=True, exist_ok=True)
     return store, manager
 
-
 def _seed_run(store, tmp_path, run_id="run-1"):
     run_dir = tmp_path / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     store.create_run(run_id, "comp-a", "scrim", "main", {}, run_dir, run_dir / "run.log")
-
 
 def test_stage_event_is_published(tmp_path):
     async def body():
@@ -59,7 +55,6 @@ def test_stage_event_is_published(tmp_path):
         assert pushed["seq"] == 1
     asyncio.run(body())
 
-
 def test_terminal_lifecycle_event_is_published(tmp_path):
     async def body():
         store, manager = _manager(tmp_path)
@@ -71,7 +66,6 @@ def test_terminal_lifecycle_event_is_published(tmp_path):
         assert pushed == stored[-1]
         assert pushed["kind"] == "lifecycle" and pushed["state"] == "succeeded"
     asyncio.run(body())
-
 
 def test_cancel_request_event_is_published(tmp_path):
     async def body():
@@ -93,12 +87,10 @@ def test_cancel_request_event_is_published(tmp_path):
         assert pushed["state"] == "cancelling"
     asyncio.run(body())
 
-
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
-
 
 @pytest.fixture()
 def server(tmp_path, monkeypatch):
@@ -112,8 +104,6 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(RunManager, "refresh_comps", lambda self: None)
 
     def _fake_worktree(self, worktree, engine_ref, run_dir):
-        # The fake driver runs with cwd=worktree, so the dir has to exist (the real
-        # provisioner cuts a git worktree there and returns what it cut).
         Path(worktree).mkdir(parents=True, exist_ok=True)
         return {"ref": "origin/main", "commit": "0" * 40}
 
@@ -134,11 +124,9 @@ def server(tmp_path, monkeypatch):
     srv.should_exit = True
     thread.join(timeout=5)
 
-
 def test_watch_run_delivers_push_notifications(server):
     url, data = server
     asyncio.run(_watch(url))
-
 
 async def _watch(url):
     from mcp import ClientSession
@@ -168,14 +156,12 @@ async def _watch(url):
     assert all(d["run_id"] == run_id for d in run_events)
     assert any(d.get("kind") == "lifecycle" for d in run_events)
 
-
 def test_second_submit_of_the_same_comp_is_allowed(server):
     """Two concurrent runs of one competition are allowed — the engine's preflight/locks
     stay the collision authority (user decision 2026-10-14, dropping the submit-time
     same-comp refusal). Each submit mints its own run."""
     url, _data = server
     asyncio.run(_submit_twice(url))
-
 
 async def _submit_twice(url):
     from mcp import ClientSession
