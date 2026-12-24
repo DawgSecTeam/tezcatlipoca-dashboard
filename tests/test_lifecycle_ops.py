@@ -457,6 +457,8 @@ def test_engine_status_polls_with_the_login_cookie(tmp_path, monkeypatch):
 
     class Session:
         def __init__(self): self.cookies = {}
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
         def post(self, url, json, timeout):
             self.cookies["quotient"] = "session"
             return Response()
@@ -479,6 +481,8 @@ def test_a_200_that_is_not_the_engine_payload_is_not_an_observation(tmp_path, mo
         def json(self): return payload
 
     class Session:
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
         def post(self, *a, **k): return Response()
         def get(self, *a, **k): return Response()
 
