@@ -60,6 +60,9 @@ class _RecordingSession:
         self.payload = payload if payload is not None else {"competition_started": False}
         self.verify = True
 
+    def __enter__(self): return self
+    def __exit__(self, *exc): return False
+
     def post(self, url, json, timeout):
         self.calls.append(("POST", url, json))
         return _Resp(self.payload)
