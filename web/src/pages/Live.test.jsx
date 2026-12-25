@@ -65,3 +65,29 @@ it('keeps the board row when the queue fetch itself failed', async () => {
   render(<MemoryRouter><Live /></MemoryRouter>)
   expect(await screen.findByRole('link', { name: /^Deploying/ })).toBeTruthy()
 })
+
+it('warns prominently when cloud resources remain up', async () => {
+  api.comps.mockResolvedValue([])
+  api.rangeBoard.mockResolvedValue([
+    { id: 'range-g', comp_id: 'gcp-acc', name: 'GCP acceptance', live: true, state: 'live', platform: 'gcp', has_recorded_vms: true, counts: {}, nodes: [], active_runs: [], deployed_at: Date.now() / 1000 - 86400 * 3 },
+    { id: 'range-p', comp_id: 'pve', name: 'PVE range', live: true, state: 'teardown_failed', platform: 'proxmox', has_recorded_vms: true, counts: {}, nodes: [], active_runs: [], deployed_at: Date.now() / 1000 - 60 },
+    { id: 'range-r', comp_id: 'old', name: 'Retired range', live: false, state: 'retired', platform: 'gcp', has_recorded_vms: false, counts: {}, nodes: [], active_runs: [] },
+  ])
+  render(<MemoryRouter><Live /></MemoryRouter>)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Cloud resources remain up — 2 ranges are standing')
+  expect(alert.textContent).toContain('cloud charges every day it stands')
+  const links = screen.getAllByRole('link', { name: /tear down/ })
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(['/ranges/range-g', '/ranges/range-p'])
+  expect(alert.textContent).not.toContain('Retired range')
+})
+
+it('shows no standing-resources warning when the board is clear', async () => {
+  api.comps.mockResolvedValue([])
+  api.rangeBoard.mockResolvedValue([
+    { id: 'range-r', comp_id: 'old', name: 'Retired range', live: false, state: 'retired', platform: 'gcp', has_recorded_vms: false, counts: {}, nodes: [], active_runs: [] },
+  ])
+  render(<MemoryRouter><Live /></MemoryRouter>)
+  await screen.findByText('Retired ranges')
+  expect(screen.queryByText(/Cloud resources remain up/)).toBeNull()
+})

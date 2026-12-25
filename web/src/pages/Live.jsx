@@ -206,6 +206,45 @@ function RetiredList({ retired }) {
   )
 }
 
+const STANDING_STATE = { building: 'deploying', live: 'live', teardown_failed: 'teardown incomplete', failed: 'deploy failed' }
+
+function StandingResourcesBanner({ ranges }) {
+  const standing = ranges.filter((r) => r.live)
+  if (!standing.length) return null
+  const gcp = standing.filter((r) => r.platform === 'gcp').length
+  return (
+    <div role="alert" className="mb-5 rounded-2xl border border-danger/40 bg-danger-soft/50 px-4 py-3.5">
+      <div className="flex items-start gap-3">
+        <Icon name="warn" className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-danger">
+            Cloud resources remain up — {standing.length} {standing.length === 1 ? 'range is' : 'ranges are'} standing
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            {gcp > 0 && (<>
+              {gcp} GCP {gcp === 1 ? 'range accrues' : 'ranges accrue'} cloud charges every day {gcp === 1 ? 'it stands' : 'they stand'}
+              {gcp < standing.length ? '; the Proxmox ranges hold VMs on the shared hosts' : ''}.
+            </>)}
+            {' '}Tear each range down when it is no longer needed — open the range and submit a destroy run; a successful destroy retires it from this board.
+          </p>
+          <ul className="mt-2 space-y-1">
+            {standing.map((r) => (
+              <li key={r.id}>
+                <Link to={`/ranges/${r.id}`} className="inline-flex flex-wrap items-center gap-x-2 text-xs text-danger hover:underline">
+                  <span className="font-medium">{r.name || r.comp_id}</span>
+                  <span className="chip bg-surface/60 text-[10px] uppercase tracking-wider text-muted">{r.platform === 'gcp' ? 'GCP' : 'Proxmox'}</span>
+                  <span className="text-muted">{STANDING_STATE[r.state] || r.state}</span>
+                  <span>→ tear down</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Live() {
   const [ranges, setRanges] = useState(null)
   const [error, setError] = useState(null)
@@ -260,6 +299,8 @@ export default function Live() {
       </div>
 
       <ErrorBanner error={error} onRetry={() => setAttempt((n) => n + 1)} />
+
+      <StandingResourcesBanner ranges={ranges || []} />
 
       <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
         <FilterPills
