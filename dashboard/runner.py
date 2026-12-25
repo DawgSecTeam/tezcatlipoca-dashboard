@@ -420,7 +420,10 @@ class RunManager:
         A stale checkout is usable, so the failure stays non-fatal — but it must reach the
         caller: a competition added upstream then reads as "missing", and a warning nobody
         reads was the only trace (live 2026-11-29: six weeks of stale definitions, a dirty
-        checkout refusing every ff-only pull)."""
+        checkout refusing every ff-only pull). submit() additionally refuses new-workspace
+        actions when the pull failed or tracked files carry uncommitted modifications
+        (live 2026-12-23: an uncommitted pin rode a SUCCESSFUL ff-only pull into a deploy
+        and failed it mid-plant) — see _dirty_tracked_comps."""
         proc = subprocess.run(["git", "-C", str(self.comps_repo), "pull", "--ff-only"],
                               capture_output=True, text=True)
         if proc.returncode != 0:
@@ -428,6 +431,19 @@ class RunManager:
             log.warning("cannot refresh competitions repo: %s", detail)
             return detail
         return ""
+
+    def _dirty_tracked_comps(self):
+        """Tracked files with uncommitted modifications in the definitions checkout.
+
+        Untracked files stay allowed (a competition being drafted); modified tracked
+        files silently override origin's definitions even when the pull succeeds. Returns
+        [] when the checkout is not a git repo (fresh clone mid-setup, tests) — the pull
+        result governs there."""
+        proc = subprocess.run(["git", "-C", str(self.comps_repo), "status", "--porcelain",
+                               "--untracked-files=no"], capture_output=True, text=True)
+        if proc.returncode != 0:
+            return []
+        return [line[3:] for line in proc.stdout.splitlines() if line.strip()]
 
     def _new_run_dir(self):
         """A fresh run id and its prepared directory (F-224: 64 bits of UUID4, not 32).
@@ -471,6 +487,17 @@ class RunManager:
         if not (comp_src / "Compfile").exists():
             raise RunRefused(f"no such competition: {comp_id}" + (
                 f" — the definitions checkout did not refresh: {stale}" if stale else ""))
+        dirty = self._dirty_tracked_comps()
+        builds_new_workspace = action in ("deploy", "plan") or (
+            action == "scrim" and not (params.get("skip_deploy") or params.get("resume_event")))
+        if builds_new_workspace and (stale or dirty):
+            raise RunRefused(
+                f"the competitions checkout at {self.comps_repo} is not clean — "
+                + (f"pull failed: {stale}; " if stale else "")
+                + (f"modified tracked files: {', '.join(dirty)}; " if dirty else "")
+                + "a dirty checkout silently overrides origin's definitions. Commit, stash "
+                  "or restore them, then resubmit. Actions on an existing range (verify, "
+                  "destroy, redeploy, …) are not affected.")
         if action in ("deploy", "plan") and params.get("comp_dir"):
             raise RunRefused(
                 f"{action} builds a new workspace — comp_dir is only for actions on an "
